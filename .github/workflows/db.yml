@@ -1,13 +1,14 @@
 name: Database read / apply
 
-# Manual only. "read" prints the current range levels, the latest level saves and the weekly plan
+# Manual only. "export" (30 Nov 2026, cutover) prints the app's range levels and weekly plan as the
+# dashboard's CSV files plus the latest 80 alerts, for Claude's scheduled dashboard sync. "read" prints the current range levels, the latest level saves and the weekly plan
 # from the live D1 database. "apply" runs one SQL file from ops/ (committed and reviewed in git),
 # used by Claude to load a weekly plan written in chat into the app.
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: read or apply
+        description: read, apply or export
         required: true
         default: read
       sql_file:
@@ -39,7 +40,16 @@ jobs:
         run: |
           case "${{ inputs.sql_file }}" in ops/*.sql) ;; *) echo "sql_file must be in ops/"; exit 1;; esac
           npx wrangler d1 execute veleggia --remote --yes --file "../../${{ inputs.sql_file }}"
+      - name: Export for the dashboard
+        if: inputs.action == 'export'
+        run: |
+          x() { npx wrangler d1 execute veleggia --remote --json --command "$2" > "/tmp/$1.json"; }
+          x levels "SELECT * FROM range_levels"
+          x plan "SELECT * FROM weekly_plan ORDER BY pos"
+          x alerts "SELECT at, key, asset, type, level, message FROM alerts ORDER BY id DESC LIMIT 80"
+          npx vite-node ../../tools/export-csv.ts /tmp/levels.json /tmp/plan.json /tmp/alerts.json
       - name: Read
+        if: inputs.action != 'export'
         run: |
           q() { echo "=== $1"; npx wrangler d1 execute veleggia --remote --json --command "$2" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.stringify(JSON.parse(s)[0].results)))'; }
           q range_levels "SELECT * FROM range_levels ORDER BY asset"
