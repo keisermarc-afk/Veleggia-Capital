@@ -183,21 +183,31 @@ export function runEngine(prev: AlertState | null, inp: EngineInput, now: Date):
     if (hourly?.length && (a === 'BTC' || a === 'ETH' || (a as string) === 'INJ')) {
       const fh = fourHourBars(hourly, now);
       const m = macroOf(a);
-      const levels: { lv: number; what: string; below: boolean; above: boolean }[] = [
-        { lv: lb.RL, what: 'your range low', below: true, above: false },
+      // fromBelow: the failed push at the range low (added 30 Nov 2026) counts only when the 4H candle before
+      // closed below it, i.e. price is under the range and the range low acts as resistance.
+      // INJ (30 Nov 2026): 4H sweeps only at the range low and high; its watch levels sit too close together
+      // and alerted many times a day. Its daily closes through the watch levels still alert (above).
+      const levels: { lv: number; what: string; below: boolean; above: boolean; fromBelow?: boolean }[] = [
+        { lv: lb.RL, what: 'your range low', below: true, above: true, fromBelow: true },
         { lv: lb.RH, what: 'your range high', below: false, above: true },
-        ...watch.map(w => ({ lv: w, what: 'your watch level', below: true, above: true })),
+        ...((a as string) === 'INJ' ? [] : watch.map(w => ({ lv: w, what: 'your watch level', below: true, above: true }))),
       ];
       for (const c of fh.slice(-2)) {
         const when = zurichSpan(c.start);
+        const prevC = fh[fh.indexOf(c) - 1];
         for (const L of levels) {
           if (L.below && c.low < L.lv && c.close > L.lv) {
             const id = `${a}|sweep4h|${L.lv}|low|${c.start}`;
             if (mark(id)) push({ key: id, asset: a, type: '4H sweep', level: 'good',
               message: `${name}: 4H sweep of ${L.what} ${n(L.lv, d)} and close back above (${when} candle: low ${n(c.low, d)}, close ${n(c.close, d)}). This is the sweep-and-reclaim long trigger.${m ? (m.cycle !== 'Uptrend intact' ? ` Macro cycle is ${m.cycle}, so a long is Setup Only risk.` : '') : ' No macro cycle rule for this market.'}` });
           }
-          if (L.above && c.high > L.lv && c.close < L.lv) {
+          if (L.above && c.high > L.lv && c.close < L.lv && (!L.fromBelow || (prevC != null && prevC.close < L.lv))) {
             const id = `${a}|sweep4h|${L.lv}|high|${c.start}`;
+            if (L.fromBelow) {
+              if (mark(id)) push({ key: id, asset: a, type: '4H sweep', level: 'warn',
+                message: `${name}: failed push above ${L.what} ${n(L.lv, d)} (${when} candle: high ${n(c.high, d)}, close ${n(c.close, d)}; the candle before closed below it at ${n(prevC!.close, d)}). Price is under the range and the range low is acting as resistance.` });
+              continue;
+            }
             if (mark(id)) push({ key: id, asset: a, type: '4H sweep', level: 'warn',
               message: `${name}: 4H sweep of ${L.what} ${n(L.lv, d)} and close back below (${when} candle: high ${n(c.high, d)}, close ${n(c.close, d)}). Failed push above the level.` });
           }

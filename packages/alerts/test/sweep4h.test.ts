@@ -58,6 +58,28 @@ describe('4H sweep and reclaim', () => {
     const sw = r.alerts.filter(a => a.type === '4H sweep');
     expect(sw.map(a => [a.key, a.level])).toEqual([['BTC|sweep4h|87300|high|2026-11-06T12:00:00.000Z', 'warn']]);
   });
+  // Hourly bars (New York time, bar start) for the 4H candles 08-12 and 12-16 UTC on 6 Nov.
+  const twoCandles = (first: { h: number; l: number; c: number }, second: { h: number; l: number; c: number }) =>
+    [3, 4, 5, 6, 7, 8, 9, 10].map(hh => { const k = hh < 7 ? first : second; return { date: `2026-11-06 ${String(hh).padStart(2, '0')}:00:00`, open: k.c, high: k.h, low: k.l, close: k.c }; });
+
+  it('alerts a failed push above the range low when price is under the range (added 30 Nov 2026)', () => {
+    const bars = twoCandles({ h: 74900, l: 74500, c: 74800 }, { h: 75300, l: 74700, c: 74900 });
+    const t0 = new Date('2026-11-06T12:05:00Z'), t1 = new Date('2026-11-06T16:05:00Z');
+    const s0 = runEngine(null, { ...base, hourly: { BTC: [] } }, t0).state;
+    const r = runEngine(s0, { ...base, hourly: { BTC: bars as never } }, t1);
+    const sw = r.alerts.filter(a => a.type === '4H sweep');
+    expect(sw.map(a => [a.key, a.level])).toEqual([['BTC|sweep4h|75000|high|2026-11-06T12:00:00.000Z', 'warn']]);
+    expect(sw[0].message).toContain('failed push above your range low 75,000');
+    expect(sw[0].message).toContain('the candle before closed below it at 74,800');
+  });
+
+  it('does not call a breakdown candle from above the range low a failed push', () => {
+    const bars = twoCandles({ h: 75600, l: 75200, c: 75500 }, { h: 75600, l: 74500, c: 74800 });
+    const t0 = new Date('2026-11-06T12:05:00Z'), t1 = new Date('2026-11-06T16:05:00Z');
+    const s0 = runEngine(null, { ...base, hourly: { BTC: [] } }, t0).state;
+    const r = runEngine(s0, { ...base, hourly: { BTC: bars as never } }, t1);
+    expect(r.alerts.filter(a => a.type === '4H sweep')).toEqual([]);
+  });
 });
 
 describe('Index trigger level: daily close back above', () => {
@@ -132,5 +154,16 @@ describe('INJ range market', () => {
     }
     // The second close below (21 Nov) is the break; 22 and 23 Nov only continue it.
     expect(keys).toEqual(['INJ|Broke below the range (2 closes)|2026-11-21']);
+  });
+
+  it('INJ 4H sweeps only at the range low and high, not at its watch levels (30 Nov 2026)', () => {
+    const levels = [...(base.range_levels as never as Record<string, string>[]),
+      { asset: 'INJ', range_high: '9.409', mid: '8.176', range_low: '6.764', set_on: '2026-11-22', note: '', proxy_ratio: '', watch_levels: '6.35;6.11', long_trigger_4h: '', trigger_tf: '' }];
+    const inj = [3, 4, 5, 6, 7, 8, 9, 10].map(hh => ({ date: `2026-11-06 ${String(hh).padStart(2, '0')}:00:00`, open: 6.8, high: 6.9, low: hh >= 7 ? 6.05 : 6.78, close: 6.8 }));
+    const t0 = new Date('2026-11-06T12:05:00Z'), t1 = new Date('2026-11-06T16:05:00Z');
+    const s0 = runEngine(null, { ...base, range_levels: levels as never, hourly: { INJ: [] } }, t0).state;
+    const r = runEngine(s0, { ...base, range_levels: levels as never, hourly: { INJ: inj as never }, ohlc_extra: { INJ: [{ date: '2026-11-05', open: 7, high: 7.1, low: 6.9, close: 7, volume: 1 }, { date: '2026-11-04', open: 7, high: 7.1, low: 6.9, close: 7, volume: 1 }] as never } }, t1);
+    const keys = r.alerts.filter(a => a.type === '4H sweep').map(a => a.key);
+    expect(keys).toEqual(['INJ|sweep4h|6.764|low|2026-11-06T12:00:00.000Z']);
   });
 });
