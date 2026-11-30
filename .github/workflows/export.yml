@@ -1,0 +1,37 @@
+name: Export for the dashboard
+
+# Every hour at :50 (30 Nov 2026, cutover): prints the app's range levels and weekly plan as the
+# dashboard's CSV files plus the latest 80 app alerts. Claude's scheduled task "Dashboard sync and
+# intraday alerts" reads the newest successful run's log (read access only) and copies changes into
+# the dashboard. Can also be started by hand.
+on:
+  schedule:
+    - cron: '50 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    defaults:
+      run:
+        working-directory: apps/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        working-directory: .
+      - name: Export for the dashboard
+        run: |
+          x() { npx wrangler d1 execute veleggia --remote --json --command "$2" > "/tmp/$1.json"; }
+          x levels "SELECT * FROM range_levels"
+          x plan "SELECT * FROM weekly_plan ORDER BY pos"
+          x alerts "SELECT at, key, asset, type, level, message FROM alerts ORDER BY id DESC LIMIT 80"
+          npx vite-node ../../tools/export-csv.ts /tmp/levels.json /tmp/plan.json /tmp/alerts.json
