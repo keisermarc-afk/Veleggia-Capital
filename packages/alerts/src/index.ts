@@ -126,7 +126,10 @@ export function runEngine(prev: AlertState | null, inp: EngineInput, now: Date):
   // ---------- Ranges (4f), watch levels and the 4H trigger (4g) ----------
   const seen = new Set(state.seen);
   const mark = (id: string) => { if (!seen.has(id)) { seen.add(id); state.seen.push(id); return true; } return false; };
-  const bars = rangeBars(inp.range_levels, inp.ohlc_btc, inp.ohlc_eth, inp.ohlc_es, inp.ohlc_qqq, inp.ohlc_spx, now);
+  // Markets without bars here (INJ: its bars come in ohlc_extra below) are left out, so the INJ entry built
+  // from its own bars is the one found by the "continuing break" check (fix 30 Nov 2026: INJ's break below
+  // the range alerted every day from 22 Nov because an empty INJ entry was found first).
+  const bars = rangeBars(inp.range_levels, inp.ohlc_btc, inp.ohlc_eth, inp.ohlc_es, inp.ohlc_qqq, inp.ohlc_spx, now).filter(b => b.bars.length);
   // Extra crypto range markets (INJ, 15 Nov 2026): the same range calc as BTC (completed UTC days), run on
   // their own bars and relabelled. Kept outside computeAll, so the dashboard parity is unchanged.
   const extraRw: RangeWatch[] = [];

@@ -114,4 +114,23 @@ describe('INJ range market', () => {
     expect(a.find(x => x.key === 'INJ|Swing failure at range low|2026-11-14')!.message).toContain('Close 6.808, level 6.764');
     expect(r.rules.range_watch.some(x => (x as { asset: string }).asset === 'INJ')).toBe(false);
   });
+
+  it('alerts a break below the INJ range once, not again every day while it continues (fix 30 Nov 2026)', () => {
+    const levels = [...(base.range_levels as never as Record<string, string>[]),
+      { asset: 'INJ', range_high: '9.409', mid: '8.176', range_low: '6.764', set_on: '2026-11-22', note: '', proxy_ratio: '', watch_levels: '', long_trigger_4h: '', trigger_tf: '' }];
+    // Real INJ daily closes (FMP): below 6.764 by more than 1% from 20 Nov.
+    const inj = [
+      ['2026-11-18', 7.10, 7.20, 6.95, 7.00], ['2026-11-19', 7.00, 7.05, 6.80, 6.90], ['2026-11-20', 6.90, 6.95, 6.40, 6.55],
+      ['2026-11-21', 6.55, 6.60, 6.05, 6.20], ['2026-11-22', 6.20, 6.45, 6.10, 6.30], ['2026-11-23', 6.30, 6.40, 6.10, 6.25],
+    ].map(([date, open, high, low, close]) => ({ date, open, high, low, close, volume: 1e8 }));
+    const at = (d: string) => new Date(d + 'T00:05:00Z');
+    let st = runEngine(null, { ...base, range_levels: levels as never, ohlc_extra: { INJ: inj.slice(0, 3) as never } }, at('2026-11-21')).state;
+    const keys: string[] = [];
+    for (const [k, day] of [[4, '2026-11-22'], [5, '2026-11-23'], [6, '2026-11-24']] as const) {
+      const r = runEngine(st, { ...base, range_levels: levels as never, ohlc_extra: { INJ: inj.slice(0, k) as never } }, at(day));
+      keys.push(...r.alerts.filter(x => x.asset === 'INJ' && /Broke/.test(x.key)).map(x => x.key)); st = r.state;
+    }
+    // The second close below (21 Nov) is the break; 22 and 23 Nov only continue it.
+    expect(keys).toEqual(['INJ|Broke below the range (2 closes)|2026-11-21']);
+  });
 });
