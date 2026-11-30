@@ -48,5 +48,6 @@ jobs:
           q weekly_plan_history "SELECT id, week, saved_at, saved_by FROM weekly_plan_history ORDER BY id DESC LIMIT 5"
           q runs "SELECT * FROM runs ORDER BY id DESC LIMIT 5"
           q alerts "SELECT at, key, type, level FROM alerts ORDER BY id DESC LIMIT 15"
+          q alerts_since_15nov "SELECT at, key, asset, type, level FROM alerts WHERE at >= '2026-11-15' ORDER BY id"
           q prep_kv "SELECT k, updated_at, substr(v, 1, 700) AS v FROM app_kv WHERE k IN ('prep_extra', 'calendar')"
           q weekly_prep "SELECT week_start, asset, updated_at FROM weekly_prep ORDER BY week_start DESC, asset LIMIT 10"
