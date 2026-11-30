@@ -19,6 +19,20 @@ async function get(base: string, key: string, path: string, params: Record<strin
   return data;
 }
 
+/**
+ * High-impact US events for the weekly prep: FMP economic calendar, today and the next 7 days.
+ * FMP gives UTC times. Used for the prep sheet only, so a failure never stops the rule check.
+ */
+export async function fetchCalendar(rawKey: string, now: Date, base = FMP) {
+  const key = (rawKey || '').trim().replace(/^["']+|["']+$/g, '').trim();
+  if (!key) throw new FmpError('FMP_API_KEY is not set in the Worker secrets.');
+  const rows = await get(base, key, 'economic-calendar', { from: day(now.getTime()), to: day(now.getTime() + 7 * 864e5) }) as Record<string, unknown>[];
+  return rows
+    .filter(r => r.country === 'US' && String(r.impact).toLowerCase() === 'high')
+    .map(r => ({ at: String(r.date).replace(' ', 'T').slice(0, 19) + 'Z', event: String(r.event).slice(0, 120) }))
+    .sort((a, b) => a.at < b.at ? -1 : 1);
+}
+
 /** `base` is only overridden in local development (a mock server with the test fixtures). */
 export async function fetchMarketData(rawKey: string, now: Date, hourlyFor: string[], base = FMP, extraFor: string[] = []) {
   // A key pasted into the Cloudflare dashboard can carry spaces, a line break or quotes: strip them.

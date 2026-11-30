@@ -98,3 +98,20 @@ button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .ok { color: var(--green); }
 .bad { color: var(--red); }
 @media (max-width: 26rem) { .brand { font-size: .85rem; } .tabs button { font-size: .72rem; padding: .3rem .45rem; } }
+
+/* Weekly prep (30 Nov 2026) */
+.pgrp { border-top: 1px solid var(--line); padding-top: .5rem; display: flex; flex-direction: column; gap: .45rem; }
+.pgrp > h4 { margin: 0; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
+.kv { display: grid; grid-template-columns: 2.2rem 8.5rem 1fr; gap: .5rem; align-items: baseline; font-size: .8rem; }
+.kv .v { color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+.yn { font-size: .65rem; font-weight: 700; text-align: center; border: 1px solid var(--line); padding: .05rem .2rem; }
+.yn.y { color: var(--green); border-color: var(--green); }
+.yn.n { color: var(--red); border-color: var(--red); }
+.pill { font-weight: 700; font-size: .75rem; padding: .05rem .45rem; border: 1px solid var(--amber); color: var(--amber); }
+.pill.long, .pill.bull { color: var(--green); border-color: var(--green); }
+.pill.short, .pill.bear { color: var(--red); border-color: var(--red); }
+.setup { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) 4.2rem; gap: .4rem; }
+.setup .f.wide { grid-column: 1 / -1; }
+.sugg { font-size: .75rem; color: var(--dim); grid-column: 1 / -1; }
+.sugg b { color: var(--amber); }
+@media (max-width: 420px) { .kv { grid-template-columns: 2.2rem 6.8rem 1fr; } }

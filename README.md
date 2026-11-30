@@ -70,6 +70,15 @@ npx wrangler dev
 - **Tests:** `packages/alerts/test/replay.test.ts` replays 27 Oct to 3 Nov 2026 hour by hour and checks the app raises the same alerts as Claude's task did (exits, 200 hold, NAS100 below its EMA200, ES rejected at mid, ETH 4H trigger on the same candles), never repeats an alert, and alerts the ETH 4H trigger at 08:05 UTC (Claude's task: 08:34).
 - **Secret:** `FMP_API_KEY`, set by Marc as a Worker secret in the Cloudflare dashboard.
 
+## Weekly prep (30 Nov 2026)
+
+The Prep tab is Marc's pre-week checklist per market (BTC and ETH first; `PREP_ASSETS` in `packages/data/src/prep.ts`), modelled on his prep template without the TPO section.
+
+- **Automatic** (from the hourly check): weekly and daily bias from his rules (weekly close vs weekly EMA12/21; confirmed daily regime), macro cycle, daily EMA12/21/50/200, weekly EMA12/21 on Sunday closes, the monthly open, his range and where price sits in it, and the high-impact US events of the week (FMP economic calendar, refreshed every 6 hours). EMAs are the 12/21 pair of the tested rules, not 12/25.
+- **His inputs** (per week, every save kept in `weekly_prep_history`): pro-trend call (with a suggestion from the range position), supply and demand zones, swing highs and lows, up to 3 setups on radar with an A/B/C tier, notes. An empty week starts from the latest earlier week's zones and swings.
+- **Tier suggestion:** counts the mapped items within 1% of the setup level (range levels, watch levels, swings, zones, monthly open, EMAs). A = 3+ and in the pro-trend direction, B = 2+, C = less. Marc's tier counts; the suggestion and its confluences are stored next to it so tiers can be tested against results.
+- Tests: `packages/data/test/prep.test.ts`. Migration `0006_prep.sql`.
+
 ## Rules engine: `packages/rules`
 
 Pure functions, no network, with the clock passed in (`now`), so the same code runs in the Worker, in tests and later in the browser.

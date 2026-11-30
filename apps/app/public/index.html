@@ -19,6 +19,7 @@
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button role="tab" data-tab="levels" aria-selected="true">Levels</button>
       <button role="tab" data-tab="plan" aria-selected="false">Weekly plan</button>
+      <button role="tab" data-tab="prep" aria-selected="false">Prep</button>
       <button role="tab" data-tab="alerts" aria-selected="false">Alerts</button>
       <button role="tab" data-tab="history" aria-selected="false">History</button>
     </nav>
@@ -43,6 +44,19 @@
       </div>
       <p class="muted" id="plan-saved"></p>
       <div id="plan-sections"></div>
+    </section>
+
+    <section id="tab-prep" class="tab" hidden>
+      <div class="plan-head">
+        <label class="f">Week starting (Monday)<input type="date" id="prep-week-start"></label>
+        <div class="plan-week" id="prep-week">—</div>
+      </div>
+      <p class="lead">Your prep for the week. Bias, EMAs (12/21, the pair your rules use), monthly open and the range come from the hourly check; you add the zones, swings, your pro-trend call and the setups on radar. The tier suggestion counts confluences within 1% of the level, so tiers can be tested against results later.</p>
+      <div class="cards" id="prep-cards"></div>
+      <div class="sec">
+        <div class="sec-head"><h2>High-impact data</h2><span class="muted" id="prep-cal-src">US, from the FMP calendar</span></div>
+        <div id="prep-cal" class="hist"></div>
+      </div>
     </section>
 
     <section id="tab-alerts" class="tab" hidden>

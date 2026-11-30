@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import {
   validateLevel, validatePlan, sortLevels, toCsv, LEVEL_COLUMNS, PLAN_COLUMNS, ASSETS,
-  type LevelRow, type PlanRow,
+  validatePrep, buildAuto, suggestTier, PREP_ASSETS,
+  type LevelRow, type PlanRow, type PrepData, type PrepAsset,
 } from '../../../packages/data/src';
 import { requireAccess, sameOrigin } from './auth';
 import { runCheck, kvGet, noteFor } from './check';
@@ -88,6 +89,55 @@ app.put('/api/plan', async c => {
 app.get('/api/plan/history', async c => {
   const { results } = await c.env.DB.prepare('SELECT id, week, saved_at, saved_by, data FROM weekly_plan_history ORDER BY id DESC LIMIT 30').all<{ id: number; week: string; saved_at: string; saved_by: string; data: string }>();
   return c.json({ rows: results.map(h => ({ ...h, rows: JSON.parse(h.data).length, data: undefined })) });
+});
+
+// ---------- Weekly prep (30 Nov 2026) ----------
+type PrepCtx = { rules: Record<string, unknown[]> | null; extra: Record<string, any> | null; levels: Record<string, string> };
+async function prepCtx(db: D1Database): Promise<PrepCtx> {
+  const snap = await kvGet<{ rules: Record<string, unknown[]> }>(db, 'rules_snapshot');
+  const extra = await kvGet<Record<string, any>>(db, 'prep_extra');
+  const { results } = await db.prepare('SELECT asset, watch_levels FROM range_levels').all<{ asset: string; watch_levels: string }>();
+  return { rules: snap?.rules ?? null, extra, levels: Object.fromEntries(results.map(r => [r.asset, r.watch_levels])) };
+}
+const autoFor = (a: PrepAsset, ctx: PrepCtx) => buildAuto(a, ctx.rules, ctx.extra?.[a], ctx.levels[a]);
+const tiersFor = (d: PrepData, a: PrepAsset, ctx: PrepCtx) => { const auto = autoFor(a, ctx); return d.setups.map(s => suggestTier(s, d, auto)); };
+
+app.get('/api/prep', async c => {
+  const week = c.req.query('week') || '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) return c.json({ error: 'Pick the week.' }, 400);
+  const db = c.env.DB, ctx = await prepCtx(db);
+  const { results } = await db.prepare('SELECT * FROM weekly_prep WHERE week_start = ?').bind(week).all<{ asset: string; data: string; updated_at: string; updated_by: string }>();
+  const markets = [];
+  for (const a of PREP_ASSETS) {
+    const row = results.find(r => r.asset === a);
+    // An empty week starts from the latest earlier prep (zones and swings usually carry over).
+    const prev = row ? null : await db.prepare('SELECT week_start, data FROM weekly_prep WHERE asset = ? AND week_start < ? ORDER BY week_start DESC LIMIT 1').bind(a, week).first<{ week_start: string; data: string }>();
+    const data = row ? JSON.parse(row.data) as PrepData : null;
+    markets.push({ asset: a, data, updated_at: row?.updated_at ?? null, previous: prev ? { week_start: prev.week_start, data: JSON.parse(prev.data) } : null,
+      auto: autoFor(a, ctx), suggestions: data ? tiersFor(data, a, ctx) : [] });
+  }
+  const cal = await kvGet<{ at: string; events: { at: string; event: string }[] }>(db, 'calendar');
+  const from = Date.parse(week + 'T00:00:00Z');
+  const events = (cal?.events || []).filter(e => Date.parse(e.at) >= Math.min(from, Date.now()) - 864e5 && Date.parse(e.at) < from + 7 * 864e5);
+  return c.json({ week_start: week, markets, calendar: { at: cal?.at ?? null, events }, auto_at: ctx.extra?.at ?? null });
+});
+
+app.put('/api/prep/:asset', async c => {
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  if (!body) return c.json({ error: 'Send the prep as JSON.' }, 400);
+  const v = validatePrep({ ...body, asset: c.req.param('asset') });
+  if (!v.ok) return c.json({ error: 'Some fields need fixing.', errors: v.errors }, 422);
+  const db = c.env.DB, ctx = await prepCtx(db);
+  // Store the suggested tiers with the setups, so Marc's tier and the suggestion can be compared with results later.
+  const sugg = tiersFor(v.data, v.asset, ctx);
+  const data = { ...v.data, setups: v.data.setups.map((s, i) => ({ ...s, suggested: sugg[i].tier, confluence: sugg[i].matches })) };
+  const at = nowIso(), by = c.get('email'), json = JSON.stringify(data);
+  await db.batch([
+    db.prepare(`INSERT INTO weekly_prep (week_start, asset, data, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4, ?5)
+      ON CONFLICT(week_start, asset) DO UPDATE SET data = ?3, updated_at = ?4, updated_by = ?5`).bind(v.week_start, v.asset, json, at, by),
+    db.prepare('INSERT INTO weekly_prep_history (week_start, asset, data, saved_at, saved_by) VALUES (?, ?, ?, ?, ?)').bind(v.week_start, v.asset, json, at, by),
+  ]);
+  return c.json({ asset: v.asset, data, updated_at: at, suggestions: sugg });
 });
 
 // ---------- Exports in the dashboard's file format ----------

@@ -1,8 +1,8 @@
 // The scheduled rule check: fetch FMP data, run the alert engine on Marc's levels, store the
 // alerts and the new state, and push the alerts to his phone.
 import { runEngine, type AlertState, type Alert } from '../../../packages/alerts/src';
-import type { LevelRow, PlanRow } from '../../../packages/data/src';
-import { fetchMarketData, FmpError } from './fmp';
+import { PREP_ASSETS, weeklyEmas, monthlyOpen, type LevelRow, type PlanRow } from '../../../packages/data/src';
+import { fetchMarketData, fetchCalendar, FmpError } from './fmp';
 import { getVapid, sendToAll, type Note } from './push';
 import type { Env } from './env';
 
@@ -41,6 +41,20 @@ export async function runCheck(env: Env, now: Date, opts: { send: boolean; origi
     }
     await kvSet(db, 'alert_state', state);
     await kvSet(db, 'rules_snapshot', { at: now.toISOString(), rules });
+    // Weekly prep extras (30 Nov 2026): crypto weekly EMA12/21 and the monthly open.
+    const m = market as unknown as Record<string, never[]>;
+    const extra: Record<string, unknown> = { at: now.toISOString() };
+    for (const a of PREP_ASSETS) {
+      const lc = a.toLowerCase();
+      extra[a] = { weekly: weeklyEmas(m[lc + '_daily'] || [], now), monthly_open: monthlyOpen(m['ohlc_' + lc] || [], now) };
+    }
+    await kvSet(db, 'prep_extra', extra);
+    // High-impact US calendar for the prep sheet, refreshed every 6 hours; a failure is only noted.
+    const cal = await kvGet<{ at: string }>(db, 'calendar');
+    if (!cal || now.getTime() - Date.parse(cal.at) > 6 * 36e5) {
+      try { await kvSet(db, 'calendar', { at: now.toISOString(), events: await fetchCalendar(env.FMP_API_KEY || '', now, env.DEV_FMP_BASE_URL || undefined) }); }
+      catch (e) { console.error('calendar: ' + (e as Error).message); }
+    }
     let pushInfo = '';
     if (opts.send && alerts.length) {
       const vapid = await getVapid(db, opts.origin);

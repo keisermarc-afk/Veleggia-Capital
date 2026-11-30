@@ -55,6 +55,7 @@
     try { localStorage.setItem('afk.tab', tab); } catch { /* storage may be blocked */ }
     if (tab === 'history') loadHistory();
     if (tab === 'alerts') loadAlerts();
+    if (tab === 'prep') { if (plan.rows.length || prepLoaded) loadPrep(); else loadPlan().then(loadPrep); }
   }
   tabs.forEach(b => b.addEventListener('click', () => show(b.dataset.tab)));
 
@@ -231,6 +232,114 @@
   });
 
 
+  // ---------- weekly prep (30 Nov 2026) ----------
+  const PREP_ASSETS = ['BTC', 'ETH'];
+  const prepWs = $('#prep-week-start');
+  let prepLoaded = false;
+  const px = (a, v) => v == null || v === '' || isNaN(v) ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: Number(v) >= 10000 ? 0 : Number(v) >= 100 ? 2 : 3 });
+  const zonesText = (z) => (z || []).map(x => `${x.lo}-${x.hi}`).join('; ');
+  const levelsText = (l) => (l || []).join('; ');
+  const yn = (ok) => mk('span', { class: 'yn ' + (ok ? 'y' : 'n'), text: ok ? 'Y' : 'N' });
+  const kv = (ok, label, value) => mk('div', { class: 'kv' }, yn(ok), mk('span', { class: 'muted', text: label }), typeof value === 'string' ? mk('span', { class: 'v', text: value }) : mk('span', { class: 'v' }, value));
+  const biasPill = (b) => mk('span', { class: 'pill ' + (b === 'Bullish' ? 'bull' : b === 'Bearish' ? 'bear' : ''), text: (b || '—').toUpperCase() });
+
+  function updatePrepWeek() {
+    const ws = prepWs.value;
+    $('#prep-week').textContent = ws ? `Week ${isoWeek(ws)} · ${fmtDate(ws)} to ${fmtDate(addDays(ws, 6))}${mondayOf(ws) !== ws ? ' · pick a Monday' : ''}` : '—';
+  }
+  prepWs.addEventListener('change', () => { updatePrepWeek(); if (mondayOf(prepWs.value) === prepWs.value) loadPrep(); });
+
+  async function loadPrep() {
+    if (!prepWs.value) {
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
+      // The plan's week if it is current or coming, otherwise the coming Monday at the weekend.
+      const pw = plan.rows[0]?.week_start;
+      const wd = new Date(today + 'T00:00:00Z').getUTCDay();
+      prepWs.value = pw && addDays(pw, 6) >= today ? pw : (wd === 0 || wd === 6 ? addDays(mondayOf(today), 7) : mondayOf(today));
+    }
+    updatePrepWeek();
+    const box = $('#prep-cards'); box.textContent = '';
+    let res;
+    try { res = await api('/api/prep?week=' + prepWs.value); } catch (e) { banner(e.message); return; }
+    prepLoaded = true;
+    res.markets.forEach(m => box.append(prepCard(m)));
+    const cal = $('#prep-cal'); cal.textContent = '';
+    $('#prep-cal-src').textContent = 'US, from the FMP calendar' + (res.calendar.at ? ' · updated ' + fmtTime(res.calendar.at) : '');
+    res.calendar.events.forEach(e => cal.append(mk('div', { class: 'h' },
+      mk('b', { text: new Date(e.at).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'Europe/Zurich' }) }),
+      mk('span', { text: new Date(e.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' }) + ' · ' + e.event }))));
+    if (!res.calendar.events.length) cal.append(mk('div', { class: 'h' }, mk('span', { text: res.calendar.at ? 'No high-impact US events in this week (or not yet published).' : 'The calendar loads with the next hourly check.' })));
+  }
+
+  function prepCard(m) {
+    const a = m.asset, au = m.auto;
+    const startedFrom = !m.data && m.previous ? m.previous.week_start : null;
+    const d = m.data || (m.previous ? { ...m.previous.data, pro_trend: '', pro_trend_note: '', setups: [] } : { pro_trend: '', supply: [], demand: [], swing_highs: [], swing_lows: [], setups: [], notes: '' });
+    const form = mk('form', { class: 'card', novalidate: '' });
+    const filled = [!!d.pro_trend, (d.supply || []).length > 0, (d.demand || []).length > 0, (d.swing_highs || []).length > 0, (d.swing_lows || []).length > 0, (d.setups || []).length > 0].filter(Boolean).length;
+    const status = mk('small', { text: `${filled} of 6 filled` + (m.updated_at ? ' · saved ' + fmtTime(m.updated_at) : startedFrom ? ' · from ' + fmtDate(startedFrom) : '') });
+    form.append(mk('h3', {}, a, status));
+    if (startedFrom) form.append(mk('p', { class: 'muted', text: `Zones and swings carried over from the week of ${fmtDate(startedFrom)}. Check them and save.` }));
+
+    // Bias (automatic, from your rules)
+    const w = au.weekly, dl = au.daily;
+    form.append(mk('div', { class: 'pgrp' }, mk('h4', { text: 'Bias · from your rules' }),
+      kv(!!w, 'Weekly', mk('span', {}, biasPill(au.bias.weekly), ' ', w ? `close ${px(a, w.close)} ${w.side} EMA12 ${px(a, w.ema12)} / EMA21 ${px(a, w.ema21)}` : 'waiting for the next check')),
+      kv(!!dl, 'Daily', mk('span', {}, biasPill(au.bias.daily), ' ', dl ? `${dl.confirmed || '—'} confirmed${dl.state !== dl.confirmed ? ', today ' + dl.state : ''}${dl.pending ? ', ' + dl.pending : ''}` : '—')),
+      kv(!!au.macro_cycle, 'Macro cycle', au.macro_cycle || '—')));
+
+    // Trade context
+    const ptSel = mk('select', { name: 'pro_trend' });
+    [['', 'Not set'], ['long', 'Long'], ['short', 'Short'], ['none', 'None']].forEach(([v, t]) => { const o = mk('option', { value: v, text: t }); if ((d.pro_trend || '') === v) o.selected = true; ptSel.append(o); });
+    const useSugg = mk('button', { class: 'small', type: 'button', text: 'Use suggestion', onclick: () => { ptSel.value = au.pro_trend.dir; } });
+    const setupsBox = mk('div', { class: 'pgrp' }, mk('h4', { text: 'Setups on radar' }),
+      mk('span', { class: 'hint muted', text: 'Tier: A = 3+ confluences within 1% and with your pro-trend call; B = 2+; C = less. Your tier counts; the suggestion is stored next to it.' }));
+    const rows = [...(d.setups || [])]; while (rows.length < 3) rows.push({ dir: '', level: '', tier: '', note: '' });
+    rows.slice(0, 3).forEach((s, i) => {
+      const dir = mk('select', { name: `setups.${i}.dir` }); [['', '—'], ['long', 'Long'], ['short', 'Short']].forEach(([v, t]) => { const o = mk('option', { value: v, text: t }); if ((s.dir || '') === v) o.selected = true; dir.append(o); });
+      const tier = mk('select', { name: `setups.${i}.tier` }); [['', '—'], ['A', 'A'], ['B', 'B'], ['C', 'C']].forEach(([v, t]) => { const o = mk('option', { value: v, text: t }); if ((s.tier || '') === v) o.selected = true; tier.append(o); });
+      const sg = m.suggestions && m.suggestions[i] && m.data ? m.suggestions[i] : null;
+      setupsBox.append(mk('div', { class: 'setup' },
+        mk('label', { class: 'f' }, `#${i + 1}`, dir, mk('span', { class: 'msg' })),
+        field('Level', `setups.${i}.level`, s.level || '', { numeric: true }),
+        mk('label', { class: 'f' }, 'Tier', tier, mk('span', { class: 'msg' })),
+        mk('div', { class: 'f wide' }, field('Note', `setups.${i}.note`, s.note || '', { placeholder: 'e.g. range low sweep, 300W SMA under it' })),
+        sg ? mk('div', { class: 'sugg' }, 'Suggested ', mk('b', { text: sg.tier }), ` · ${sg.matches.length} confluence${sg.matches.length === 1 ? '' : 's'}${sg.matches.length ? ': ' + sg.matches.join(', ') : ''}`) : null));
+    });
+    form.append(mk('div', { class: 'pgrp' }, mk('h4', { text: 'Trade context' }),
+      mk('div', { class: 'row3' }, mk('label', { class: 'f' }, 'Pro-trend', ptSel, mk('span', { class: 'msg' })), mk('div', { class: 'f' }, 'Suggestion', mk('span', { class: 'hint', text: au.pro_trend.dir.toUpperCase() }), useSugg)),
+      mk('span', { class: 'muted', text: au.pro_trend.why }),
+      field('Why (your words)', 'pro_trend_note', d.pro_trend_note, { placeholder: 'e.g. into the range low, longs are the priority' })), setupsBox);
+
+    // Mappings: your inputs, then the automatic ones
+    const r = au.range;
+    form.append(mk('div', { class: 'pgrp' }, mk('h4', { text: 'Mappings' }),
+      field('Supply zones', 'supply', zonesText(d.supply), { placeholder: 'e.g. 64000-65000', hint: 'low-high, separate with ;' }),
+      field('Demand zones', 'demand', zonesText(d.demand), { placeholder: 'e.g. 55000-57000' }),
+      mk('div', { class: 'row3' }, field('Swing highs', 'swing_highs', levelsText(d.swing_highs), { placeholder: 'e.g. 66200' }), field('Swing lows', 'swing_lows', levelsText(d.swing_lows), { placeholder: 'e.g. 57000; 55000' })),
+      kv(!!r, 'Your range', r ? `${px(a, r.low)} / ${r.mid != null ? px(a, r.mid) : 'no mid'} / ${px(a, r.high)} · ${r.zone}` : 'no range levels'),
+      kv(!!au.monthly_open, 'Monthly open', au.monthly_open ? px(a, au.monthly_open.open) : 'with the next check'),
+      kv(!!dl, 'Daily EMA12/21', dl ? `${px(a, dl.ema12)} / ${px(a, dl.ema21)} · 50 ${px(a, dl.ema50)} · 200 ${px(a, dl.ema200)}` : '—'),
+      kv(!!w, 'Weekly EMA12/21', w ? `${px(a, w.ema12)} / ${px(a, w.ema21)} (week of ${fmtDate(w.week)})` : '—'),
+      au.close != null ? mk('span', { class: 'muted', text: `Last daily close ${px(a, au.close)} (${fmtDate(au.day)}).` }) : null));
+    form.append(field('Notes', 'notes', d.notes, { textarea: true }));
+
+    const save = mk('button', { class: 'primary', type: 'submit', text: 'Save ' + a + ' prep' });
+    form.append(mk('div', { class: 'card-foot' }, mk('span', { class: 'muted', text: '' }), save));
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const fd = Object.fromEntries(new FormData(form).entries());
+      const body = { week_start: prepWs.value, pro_trend: fd.pro_trend, pro_trend_note: fd.pro_trend_note, supply: fd.supply, demand: fd.demand, swing_highs: fd.swing_highs, swing_lows: fd.swing_lows, notes: fd.notes, setups: [0, 1, 2].map(i => ({ dir: fd[`setups.${i}.dir`], level: fd[`setups.${i}.level`], tier: fd[`setups.${i}.tier`], note: fd[`setups.${i}.note`] })) };
+      save.disabled = true;
+      try {
+        await api('/api/prep/' + a, { method: 'PUT', body: JSON.stringify(body) });
+        banner(a + ' prep saved.', true); await loadPrep();
+      } catch (e) { showErrors(form, e.errors); banner(e.message); }
+      finally { save.disabled = false; }
+    });
+    return form;
+  }
+
   // ---------- alerts and push ----------
   const NAME = (a, type) => a === 'SPX' ? (type === 'Range' ? 'ES (S&P)' : 'S&P 500') : a === 'NDX' ? 'NQ (est.)' : a;
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -328,6 +437,6 @@
   loadLevels(); loadPlan();
   let start = new URLSearchParams(location.search).get('tab') || 'levels';
   if (!new URLSearchParams(location.search).get('tab')) { try { start = localStorage.getItem('afk.tab') || 'levels'; } catch { /* ignore */ } }
-  show(['levels', 'plan', 'alerts', 'history'].includes(start) ? start : 'levels');
+  show(['levels', 'plan', 'prep', 'alerts', 'history'].includes(start) ? start : 'levels');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();
