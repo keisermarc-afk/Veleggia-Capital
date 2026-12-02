@@ -533,8 +533,8 @@
   // ---------- start ----------
   api('/api/me').then(m => { $('#who').textContent = `Signed in as ${m.email} · not investment advice`; }).catch(e => banner(e.message));
   loadLevels(); loadPlan();
-  let start = new URLSearchParams(location.search).get('tab') || 'levels';
-  if (!new URLSearchParams(location.search).get('tab')) { try { start = localStorage.getItem('afk.tab') || 'levels'; } catch { /* ignore */ } }
-  show(['levels', 'plan', 'daily', 'prep', 'alerts', 'history'].includes(start) ? start : 'levels');
+  let start = new URLSearchParams(location.search).get('tab') || 'daily';
+  if (!new URLSearchParams(location.search).get('tab')) { try { start = localStorage.getItem('afk.tab') || 'daily'; } catch { /* ignore */ } }
+  show(['levels', 'plan', 'daily', 'prep', 'alerts', 'history'].includes(start) ? start : 'daily');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();
