@@ -58,19 +58,11 @@ b, strong { font-weight: 600; }
 .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--amber); }
 .tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 6px; }
 
-/* Phone: the tabs become a bottom bar within thumb reach. */
+/* Phone: the tabs stay at the top, spread across the full width (Marc, 2 Dec 2026). */
 @media (max-width: 40rem) {
-  /* a blurred header would become the containing block of the fixed bar, so blur only on wide screens */
-  .top { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--ink); }
-  .tabs {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; max-width: none; gap: 0;
-    background: rgba(15, 20, 28, .96); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-    border-top: 1px solid var(--line); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  }
-  .tabs button { flex: 1; text-align: center; font-size: .72rem; padding: .7rem .1rem .75rem; border-bottom: 0; border-top: 2px solid transparent; }
-  .tabs button[aria-selected="true"] { border-top-color: var(--amber); color: var(--amber); }
-  main { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 1.5rem) !important; }
-  .foot { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 1rem) !important; }
+  .top { padding-left: .75rem; padding-right: .75rem; }
+  .tabs { gap: 0; }
+  .tabs button { flex: 1; text-align: center; font-size: .78rem; padding: .6rem .1rem .65rem; }
 }
 
 /* ---------- page ---------- */
