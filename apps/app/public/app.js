@@ -244,7 +244,7 @@
       ['d2', 'Levels moved on your chart?', 'Type them into the Levels tab or send the chart to Claude. The dashboard follows within the hour.'],
       ['e1', '22:38, evening summary:', 'read the edge check line. Trend or range decides normal or smaller size for tomorrow.'],
     ] },
-    { id: 'weekend', title: 'Weekend', saved: true, weekendOnly: true, items: [
+    { id: 'weekend', title: 'Weekend', saved: true, weekend: true, items: [
       ['w1', 'Send Claude your updated charts or levels.', 'They go into the app; the dashboard follows.'],
       ['w2', 'Read the weekly review.', 'The new weekly plan shows in the Weekly plan tab and on the dashboard.'],
       ['w3', 'Fill the Prep tab for BTC and ETH (about 5 min each):', 'zones, swings, your pro-trend call, up to 3 setups with a tier.'],
@@ -257,6 +257,11 @@
       ['t5', 'No high-impact event within the hour.', ''],
       ['t6', 'After the trade:', 'log it in the journal with the setup name and tier.'],
     ] },
+  ];
+  const WHO = [
+    ['App (phone)', 'Enter levels, weekly plan and weekly prep. Tick off this routine. Hourly push alerts on candle closes.'],
+    ['Dashboard (desk)', 'Overview: bias, your rules, your ranges, the plan, all alerts. Copied from the app every hour.'],
+    ['Claude', 'Levels from your charts, weekly review and plan, evening summary, intraday and flow alerts every 2 hours.'],
   ];
   const RULES = [
     'Range or Transition regime: fewer trades, smaller size. Only the confirmed trend entry (step 3 of the build) has a tested edge.',
@@ -275,13 +280,16 @@
     const done = new Set(res.done);
     const box = $('#daily-sections'); box.textContent = '';
     const progress = () => {
-      const ids = DAILY.filter(g => g.saved && (!g.weekendOnly || wd === 0 || wd === 6)).flatMap(g => g.items.map(i => i[0]));
+      const ids = DAILY.filter(g => g.saved && (!g.weekend || wd === 0 || wd === 6)).flatMap(g => g.items.map(i => i[0]));
       $('#daily-progress').textContent = `${ids.filter(i => done.has(i)).length} of ${ids.length} done today`;
     };
+    // Who does what (the routine's first section).
+    const who = mk('div', { class: 'hist' });
+    WHO.forEach(([t, d]) => who.append(mk('div', { class: 'h' }, mk('b', { text: t }), mk('span', { text: d }))));
+    box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'Who does what' }), mk('span', { class: 'muted', text: 'Enter everything in the app; look at everything on the dashboard.' })), who));
     for (const g of DAILY) {
-      if (g.weekendOnly && wd !== 0 && wd !== 6) continue;
       const list = mk('div', { class: 'dl' });
-      const head = mk('div', { class: 'sec-head' }, mk('h2', { text: g.title }), mk('span', { class: 'muted', text: g.saved ? 'kept for today' : 'per trade' }));
+      const head = mk('div', { class: 'sec-head' }, mk('h2', { text: g.title }), mk('span', { class: 'muted', text: !g.saved ? 'per trade' : g.weekend ? (wd === 0 || wd === 6 ? 'kept for today' : 'Saturday and Sunday') : 'kept for today' }));
       if (!g.saved) head.append(mk('button', { class: 'small', type: 'button', text: 'Clear', onclick: () => { tradeTicks = new Set(); loadDaily(); } }));
       for (const [id, lead, rest, extra] of g.items) {
         const on = g.saved ? done.has(id) : tradeTicks.has(id);
