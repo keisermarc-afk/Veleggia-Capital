@@ -516,6 +516,20 @@
     } catch (e) { banner(e.message); }
   }
 
+  // ---------- live status in the header ----------
+  async function headerStatus() {
+    const el = $('#status'), t = $('#status-text');
+    try {
+      const st = await api('/api/status'); const last = st.runs[0];
+      el.classList.remove('ok', 'bad');
+      if (!st.fmp_key_set) { el.classList.add('bad'); t.textContent = 'FMP key missing'; return; }
+      if (!last) { t.textContent = 'No check yet'; return; }
+      const hm = new Date(last.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' });
+      el.classList.add(last.ok ? 'ok' : 'bad'); t.textContent = (last.ok ? 'Checked ' : 'Check failed ') + hm;
+    } catch { t.textContent = 'Offline'; }
+  }
+  headerStatus(); setInterval(headerStatus, 5 * 60 * 1000);
+
   // ---------- start ----------
   api('/api/me').then(m => { $('#who').textContent = `Signed in as ${m.email} · not investment advice`; }).catch(e => banner(e.message));
   loadLevels(); loadPlan();

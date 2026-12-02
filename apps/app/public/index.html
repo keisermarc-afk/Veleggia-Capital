@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#06080c">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="AFK Capital">
@@ -11,14 +11,20 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
   <header class="top">
-    <span class="brand">AFK CAPITAL</span>
+    <div class="top-row">
+      <span class="brand"><span class="mark">AFK</span> Capital</span>
+      <span class="status" id="status" role="status"><span class="dot"></span><span id="status-text">Checking…</span></span>
+    </div>
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button role="tab" data-tab="levels" aria-selected="true">Levels</button>
-      <button role="tab" data-tab="plan" aria-selected="false">Weekly plan</button>
+      <button role="tab" data-tab="plan" aria-selected="false">Plan</button>
       <button role="tab" data-tab="daily" aria-selected="false">Daily</button>
       <button role="tab" data-tab="prep" aria-selected="false">Prep</button>
       <button role="tab" data-tab="alerts" aria-selected="false">Alerts</button>
