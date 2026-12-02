@@ -140,6 +140,26 @@ app.put('/api/prep/:asset', async c => {
   return c.json({ asset: v.asset, data, updated_at: at, suggestions: sugg });
 });
 
+// ---------- Daily routine (2 Dec 2026) ----------
+const DAILY_ITEM = /^[a-z0-9_-]{1,40}$/;
+app.get('/api/daily', async c => {
+  const day = c.req.query('day') || zurichToday();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return c.json({ error: 'Pick the day.' }, 400);
+  const { results } = await c.env.DB.prepare('SELECT item FROM daily_checks WHERE day = ? AND done = 1').bind(day).all<{ item: string }>();
+  const cal = await kvGet<{ at: string; events: { at: string; event: string }[] }>(c.env.DB, 'calendar');
+  // The day's high-impact US events, in Zurich time (the routine says: no new entries in the hour around them).
+  const zDay = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date(iso));
+  const events = (cal?.events || []).filter(e => zDay(e.at) === day);
+  return c.json({ day, done: results.map(r => r.item), events, calendar_at: cal?.at ?? null });
+});
+app.put('/api/daily', async c => {
+  const b = await c.req.json<{ day?: string; item?: string; done?: boolean }>().catch(() => null);
+  if (!b || !/^\d{4}-\d{2}-\d{2}$/.test(b.day || '') || !DAILY_ITEM.test(b.item || '')) return c.json({ error: 'Send day, item and done.' }, 400);
+  if (b.done) await c.env.DB.prepare('INSERT INTO daily_checks (day, item, done, at) VALUES (?1, ?2, 1, ?3) ON CONFLICT(day, item) DO UPDATE SET done = 1, at = ?3').bind(b.day, b.item, nowIso()).run();
+  else await c.env.DB.prepare('DELETE FROM daily_checks WHERE day = ? AND item = ?').bind(b.day, b.item).run();
+  return c.json({ ok: true });
+});
+
 // ---------- Exports in the dashboard's file format ----------
 const csvResponse = (body: string, name: string) => new Response(body, {
   headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' },

@@ -72,6 +72,10 @@ npx wrangler dev
 - **Tests:** `packages/alerts/test/replay.test.ts` replays 27 Oct to 3 Nov 2026 hour by hour and checks the app raises the same alerts as Claude's task did (exits, 200 hold, NAS100 below its EMA200, ES rejected at mid, ETH 4H trigger on the same candles), never repeats an alert, and alerts the ETH 4H trigger at 08:05 UTC (Claude's task: 08:34).
 - **Secret:** `FMP_API_KEY`, set by Marc as a Worker secret in the Cloudflare dashboard.
 
+## Daily routine (2 Dec 2026)
+
+The Daily tab holds Marc's daily routine (the one-pager "AFK Capital: daily routine"): the every-day steps in order (ticked per Zurich day, stored in `daily_checks`, migration `0007_daily.sql`), the weekend steps on Saturday and Sunday, the before-and-after-a-trade checklist (per trade, not saved) and the rules of thumb. Today's high-impact US events come from the same FMP calendar as the Prep tab. The text lives in `apps/app/public/app.js` (`DAILY`, `RULES`).
+
 ## Weekly prep (30 Nov 2026)
 
 The Prep tab is Marc's pre-week checklist per market (BTC and ETH first; `PREP_ASSETS` in `packages/data/src/prep.ts`), modelled on his prep template without the TPO section.

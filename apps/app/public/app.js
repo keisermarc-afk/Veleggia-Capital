@@ -55,6 +55,7 @@
     try { localStorage.setItem('afk.tab', tab); } catch { /* storage may be blocked */ }
     if (tab === 'history') loadHistory();
     if (tab === 'alerts') loadAlerts();
+    if (tab === 'daily') loadDaily();
     if (tab === 'prep') { if (plan.rows.length || prepLoaded) loadPrep(); else loadPlan().then(loadPrep); }
   }
   tabs.forEach(b => b.addEventListener('click', () => show(b.dataset.tab)));
@@ -231,6 +232,81 @@
     banner('Copied into next week. Edit it, then press Save plan.', true);
   });
 
+
+  // ---------- daily routine (2 Dec 2026) ----------
+  // Marc's daily routine ("AFK Capital: daily routine", 30 Nov 2026). Ticks of the day and weekend steps are
+  // saved per Zurich day on the server; the trade checklist is per trade and only kept until you clear it.
+  const DAILY = [
+    { id: 'day', title: 'Every day, in this order', saved: true, items: [
+      ['m1', 'Morning, dashboard (5 min):', 'bias tiles, then the Weekly plan (distance to each trigger), then Your ranges, then the alerts log for the night.'],
+      ['m2', 'Today\'s high-impact events:', 'no new entries in the hour around them.', 'events'],
+      ['d1', 'During the day:', 'act only on a push alert. Open the chart and check your trigger (sweep and reclaim, two closes). An alert is a reason to look, not an entry.'],
+      ['d2', 'Levels moved on your chart?', 'Type them into the Levels tab or send the chart to Claude. The dashboard follows within the hour.'],
+      ['e1', '22:38, evening summary:', 'read the edge check line. Trend or range decides normal or smaller size for tomorrow.'],
+    ] },
+    { id: 'weekend', title: 'Weekend', saved: true, weekendOnly: true, items: [
+      ['w1', 'Send Claude your updated charts or levels.', 'They go into the app; the dashboard follows.'],
+      ['w2', 'Read the weekly review.', 'The new weekly plan shows in the Weekly plan tab and on the dashboard.'],
+      ['w3', 'Fill the Prep tab for BTC and ETH (about 5 min each):', 'zones, swings, your pro-trend call, up to 3 setups with a tier.'],
+    ] },
+    { id: 'trade', title: 'Before and after a trade', saved: false, items: [
+      ['t1', 'On the plan:', 'the setup is in the weekly plan or on your Prep radar.'],
+      ['t2', 'Tier and pro-trend call:', 'against your call or the weekly bias means Setup Only size.'],
+      ['t3', 'Trigger met on your chart,', 'not only in an alert.'],
+      ['t4', 'Stop first, size from the stop.', 'BTC and ETH count as one bet.'],
+      ['t5', 'No high-impact event within the hour.', ''],
+      ['t6', 'After the trade:', 'log it in the journal with the setup name and tier.'],
+    ] },
+  ];
+  const RULES = [
+    'Range or Transition regime: fewer trades, smaller size. Only the confirmed trend entry (step 3 of the build) has a tested edge.',
+    'No log, no edge: tag every trade by setup and tier, or the tiers can never be tested.',
+    'No alerts for a long time? The Alerts tab shows the last check and any failure.',
+  ];
+  let tradeTicks = new Set();
+  const zurichDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
+
+  async function loadDaily() {
+    const day = zurichDay();
+    const wd = new Date(day + 'T12:00:00Z').getUTCDay();
+    $('#daily-day').textContent = new Date(day + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'short', timeZone: 'UTC' });
+    let res;
+    try { res = await api('/api/daily?day=' + day); } catch (e) { banner(e.message); return; }
+    const done = new Set(res.done);
+    const box = $('#daily-sections'); box.textContent = '';
+    const progress = () => {
+      const ids = DAILY.filter(g => g.saved && (!g.weekendOnly || wd === 0 || wd === 6)).flatMap(g => g.items.map(i => i[0]));
+      $('#daily-progress').textContent = `${ids.filter(i => done.has(i)).length} of ${ids.length} done today`;
+    };
+    for (const g of DAILY) {
+      if (g.weekendOnly && wd !== 0 && wd !== 6) continue;
+      const list = mk('div', { class: 'dl' });
+      const head = mk('div', { class: 'sec-head' }, mk('h2', { text: g.title }), mk('span', { class: 'muted', text: g.saved ? 'kept for today' : 'per trade' }));
+      if (!g.saved) head.append(mk('button', { class: 'small', type: 'button', text: 'Clear', onclick: () => { tradeTicks = new Set(); loadDaily(); } }));
+      for (const [id, lead, rest, extra] of g.items) {
+        const on = g.saved ? done.has(id) : tradeTicks.has(id);
+        const cb = mk('input', { type: 'checkbox' }); cb.checked = on;
+        const text = mk('span', {}, mk('b', { text: lead }), rest ? ' ' + rest : '');
+        if (extra === 'events') {
+          if (res.events.length) res.events.forEach(e => text.append(mk('span', { class: 'ev', text: new Date(e.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' }) + ' · ' + e.event })));
+          else text.append(mk('span', { class: 'ev none', text: res.calendar_at ? 'None today.' : 'The calendar loads with the next hourly check.' }));
+        }
+        const row = mk('label', { class: on ? 'done' : '' }, cb, text);
+        cb.addEventListener('change', async () => {
+          row.classList.toggle('done', cb.checked);
+          if (!g.saved) { cb.checked ? tradeTicks.add(id) : tradeTicks.delete(id); return; }
+          cb.checked ? done.add(id) : done.delete(id); progress();
+          try { await api('/api/daily', { method: 'PUT', body: JSON.stringify({ day, item: id, done: cb.checked }) }); }
+          catch (e) { banner(e.message); cb.checked = !cb.checked; row.classList.toggle('done', cb.checked); cb.checked ? done.add(id) : done.delete(id); progress(); }
+        });
+        list.append(row);
+      }
+      box.append(mk('div', { class: 'sec' }, head, list));
+    }
+    const rules = mk('ul', { class: 'muted' }); RULES.forEach(r => rules.append(mk('li', { text: r })));
+    box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'Rules of thumb' })), rules));
+    progress();
+  }
 
   // ---------- weekly prep (30 Nov 2026) ----------
   const PREP_ASSETS = ['BTC', 'ETH'];
@@ -437,6 +513,6 @@
   loadLevels(); loadPlan();
   let start = new URLSearchParams(location.search).get('tab') || 'levels';
   if (!new URLSearchParams(location.search).get('tab')) { try { start = localStorage.getItem('afk.tab') || 'levels'; } catch { /* ignore */ } }
-  show(['levels', 'plan', 'prep', 'alerts', 'history'].includes(start) ? start : 'levels');
+  show(['levels', 'plan', 'daily', 'prep', 'alerts', 'history'].includes(start) ? start : 'levels');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();

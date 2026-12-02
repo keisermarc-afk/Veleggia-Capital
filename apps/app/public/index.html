@@ -19,6 +19,7 @@
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button role="tab" data-tab="levels" aria-selected="true">Levels</button>
       <button role="tab" data-tab="plan" aria-selected="false">Weekly plan</button>
+      <button role="tab" data-tab="daily" aria-selected="false">Daily</button>
       <button role="tab" data-tab="prep" aria-selected="false">Prep</button>
       <button role="tab" data-tab="alerts" aria-selected="false">Alerts</button>
       <button role="tab" data-tab="history" aria-selected="false">History</button>
@@ -44,6 +45,15 @@
       </div>
       <p class="muted" id="plan-saved"></p>
       <div id="plan-sections"></div>
+    </section>
+
+    <section id="tab-daily" class="tab" hidden>
+      <div class="plan-head">
+        <div class="plan-week" id="daily-day">—</div>
+        <div class="plan-actions"><span class="muted" id="daily-progress"></span></div>
+      </div>
+      <p class="lead">Your daily routine: enter everything here in the app, look at everything on the dashboard. Ticks are kept per day and start fresh each morning.</p>
+      <div id="daily-sections"></div>
     </section>
 
     <section id="tab-prep" class="tab" hidden>
