@@ -75,18 +75,34 @@ export function calcTrade(t: Pick<Trade, 'entry' | 'stop' | 'exit' | 'qty' | 'fe
   return { closed, r, move, pnl, risk_usd };
 }
 
-export interface Stats { n: number; withR: number; win: number | null; avg: number | null; pf: number | null; total: number; dd: number }
+export interface Stats { n: number; withR: number; win: number | null; avg: number | null; pf: number | null; total: number; dd: number;
+  sharpe: number | null; sharpeAnn: number | null; tradesPerYear: number | null }
+
+/** Per-trade Sharpe = mean R / sample standard deviation of R (no risk-free rate: R is already a return on risk).
+ *  Annualised = per-trade Sharpe x sqrt(trades per year), shown only once the trades span 90 days or more,
+ *  because a few weeks of trades extrapolate to a meaningless yearly figure. */
+export function sharpeOf(rs: number[], firstOpen: string, lastClose: string) {
+  if (rs.length < 2) return { sharpe: null, sharpeAnn: null, tradesPerYear: null };
+  const m = rs.reduce((a, b) => a + b, 0) / rs.length;
+  const sd = Math.sqrt(rs.reduce((a, b) => a + (b - m) ** 2, 0) / (rs.length - 1));
+  const sharpe = sd > 0 ? m / sd : null;
+  const days = (Date.parse(lastClose + 'T00:00:00Z') - Date.parse(firstOpen + 'T00:00:00Z')) / 864e5;
+  const tradesPerYear = days >= 90 ? rs.length / (days / 365) : null;
+  return { sharpe, sharpeAnn: sharpe != null && tradesPerYear != null ? sharpe * Math.sqrt(tradesPerYear) : null, tradesPerYear };
+}
 
 /** Closed-trade statistics in R, in order of close. Profit factor = gross win R / gross loss R. */
 export function journalStats(trades: Trade[]): Stats {
   const closed = trades.filter(t => t.exit != null).sort((a, b) => (a.closed || a.opened).localeCompare(b.closed || b.opened));
-  const rs = closed.map(t => calcTrade(t).r).filter((v): v is number => v != null);
+  const withR = closed.filter(t => calcTrade(t).r != null);
+  const rs = withR.map(t => calcTrade(t).r as number);
+  const sh = withR.length ? sharpeOf(rs, withR.map(t => t.opened).sort()[0], withR.map(t => t.closed || t.opened).sort().slice(-1)[0]) : sharpeOf([], '', '');
   const w = rs.filter(v => v > 0), l = rs.filter(v => v < 0);
   const gw = w.reduce((a, b) => a + b, 0), gl = -l.reduce((a, b) => a + b, 0);
   let cum = 0, peak = 0, dd = 0;
   for (const r of rs) { cum += r; peak = Math.max(peak, cum); dd = Math.min(dd, cum - peak); }
   return { n: closed.length, withR: rs.length, win: rs.length ? w.length / rs.length : null, avg: rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null,
-    pf: gl > 0 ? gw / gl : gw > 0 ? Infinity : null, total: rs.reduce((a, b) => a + b, 0), dd };
+    pf: gl > 0 ? gw / gl : gw > 0 ? Infinity : null, total: rs.reduce((a, b) => a + b, 0), dd, ...sh };
 }
 
 /** Results by group (setup type, tier, conviction, process, asset, direction, rule alignment). */

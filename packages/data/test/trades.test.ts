@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateTrade, calcTrade, journalStats, groupStats, ruleMarket, type Trade } from '../src';
+import { validateTrade, calcTrade, journalStats, groupStats, ruleMarket, sharpeOf, type Trade } from '../src';
 
 const base = { opened: '2026-12-03', market: 'Commodity', asset: 'xauusd', direction: 'long', entry: '4,210', stop: '4150', qty: '2' };
 
@@ -42,6 +42,18 @@ describe('trade journal', () => {
     expect(s.pf).toBeCloseTo(2.5, 10);
     const g = groupStats(ts.map((t, i) => ({ ...t, tier: i < 2 ? 'A' : 'B' })), 'tier');
     expect(g.map(x => [x.group, x.stats.total])).toEqual([['A', 1], ['B', 2]]);
+  });
+
+  it('Sharpe: mean R over sample standard deviation; annualised only after 90 days', () => {
+    // R = +2, -1, -1, +3: mean 0.75, sample sd = sqrt(((1.25)^2 + 2(1.75)^2 + (2.25)^2) / 3) = 2.0616
+    expect(sharpeOf([2, -1, -1, 3], '2026-01-01', '2026-01-20').sharpe).toBeCloseTo(0.75 / 2.0616, 3);
+    expect(sharpeOf([2, -1, -1, 3], '2026-01-01', '2026-01-20').sharpeAnn).toBeNull();
+    const y = sharpeOf([2, -1, -1, 3], '2026-01-01', '2027-01-01'); // 4 trades in 365 days: x sqrt(4)
+    expect(y.tradesPerYear).toBeCloseTo(4, 10);
+    expect(y.sharpeAnn).toBeCloseTo(2 * 0.75 / 2.0616, 3);
+    expect(sharpeOf([1.5], '2026-01-01', '2026-06-01').sharpe).toBeNull();
+    // Marc's cocoa and palladium closes on 3 Dec 2026: +1.793R and +0.925R
+    expect(sharpeOf([338 / 188.5, 42.76 / 46.24], '2026-11-23', '2026-12-03').sharpe).toBeCloseTo(2.21, 2);
   });
 
   it('maps journal assets to the app rule markets', () => {

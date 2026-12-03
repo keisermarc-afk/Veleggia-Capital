@@ -235,3 +235,5 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .jt tr.thin td { color: var(--muted); }
 #j-form { scroll-margin-top: 7.5rem; }
 @media (max-width: 40rem) { .tiles { grid-template-columns: repeat(2, 1fr); } .tile:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+.tile .v.thin { color: var(--muted); }
+@media (min-width: 40.01rem) { .tiles { grid-template-columns: repeat(4, 1fr); } }

@@ -252,7 +252,16 @@
     const rs = cl.map(t => calcT(t).r).filter(v => v != null), w = rs.filter(v => v > 0), l = rs.filter(v => v < 0);
     const gw = w.reduce((a, b) => a + b, 0), gl = -l.reduce((a, b) => a + b, 0);
     let cum = 0, peak = 0, dd = 0; rs.forEach(r => { cum += r; peak = Math.max(peak, cum); dd = Math.min(dd, cum - peak); });
-    return { n: cl.length, withR: rs.length, win: rs.length ? w.length / rs.length : null, avg: rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null, pf: gl > 0 ? gw / gl : gw > 0 ? Infinity : null, total: rs.reduce((a, b) => a + b, 0), dd };
+    // Sharpe per trade = mean R / sample sd of R; annualised x sqrt(trades per year) once the trades span 90+ days (packages/data sharpeOf).
+    const wr = cl.filter(t => calcT(t).r != null);
+    let sharpe = null, sharpeAnn = null, spanDays = 0;
+    if (rs.length >= 2) {
+      const m = rs.reduce((a, b) => a + b, 0) / rs.length, sd = Math.sqrt(rs.reduce((a, b) => a + (b - m) ** 2, 0) / (rs.length - 1));
+      sharpe = sd > 0 ? m / sd : null;
+      spanDays = (Date.parse(wr.map(t => t.closed || t.opened).sort().slice(-1)[0]) - Date.parse(wr.map(t => t.opened).sort()[0])) / 864e5;
+      if (sharpe != null && spanDays >= 90) sharpeAnn = sharpe * Math.sqrt(rs.length / (spanDays / 365));
+    }
+    return { n: cl.length, withR: rs.length, win: rs.length ? w.length / rs.length : null, avg: rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null, pf: gl > 0 ? gw / gl : gw > 0 ? Infinity : null, total: rs.reduce((a, b) => a + b, 0), dd, sharpe, sharpeAnn, spanDays };
   }
 
   async function loadJournal() {
@@ -270,10 +279,13 @@
     tile('Win rate', s.win == null ? '—' : Math.round(s.win * 100) + '%');
     tile('Average R', fmtR(s.avg), 'expectancy per trade', toneOf(s.avg));
     tile('Profit factor', s.pf == null ? '—' : s.pf === Infinity ? 'all wins' : s.pf.toFixed(2), '', s.pf == null ? '' : s.pf >= 1 ? 'ok' : 'bad');
+    tile('Sharpe ratio', s.sharpe == null ? '—' : s.sharpe.toFixed(2),
+      s.sharpe == null ? 'needs 2 closed trades' : s.sharpeAnn != null ? `per trade · ${s.sharpeAnn.toFixed(2)} annualised` : 'per trade · annualised after 90 days',
+      s.withR < 30 ? 'thin' : toneOf(s.sharpe));
     tile('Total', s.withR ? fmtR(s.total) : '—', '', toneOf(s.total));
     tile('Worst drawdown', s.withR ? fmtR(s.dd) : '—', 'peak to trough', s.dd < 0 ? 'bad' : '');
     const pct = J.account ? openRisk / J.account : null;
-    tile('Open risk', openRisk ? fmtN(openRisk, 0) + ' USD' : '—', pct == null ? 'set your account size' : (pct * 100).toFixed(1) + '% of the account', pct != null && pct > 0.05 ? 'bad' : '');
+    tile('Open risk', openRisk ? fmtN(openRisk, 0) + ' USD' : '—', !open.length ? 'no open positions' : pct == null ? 'set your account size' : (pct * 100).toFixed(1) + '% of the account', pct != null && pct > 0.05 ? 'bad' : '');
     box.append(tiles);
 
     const acct = mk('input', { type: 'text', inputmode: 'decimal', placeholder: 'e.g. 1800', 'aria-label': 'Account size in USD' }); acct.value = J.account ?? '';
