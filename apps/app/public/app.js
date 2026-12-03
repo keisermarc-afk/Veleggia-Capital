@@ -56,6 +56,7 @@
     if (tab === 'history') loadHistory();
     if (tab === 'alerts') loadAlerts();
     if (tab === 'daily') loadDaily();
+    if (tab === 'journal') loadJournal();
     if (tab === 'prep') { if (plan.rows.length || prepLoaded) loadPrep(); else loadPlan().then(loadPrep); }
   }
   tabs.forEach(b => b.addEventListener('click', () => show(b.dataset.tab)));
@@ -232,6 +233,141 @@
     banner('Copied into next week. Edit it, then press Save plan.', true);
   });
 
+
+  // ---------- trade journal (3 Dec 2026) ----------
+  const J = { rows: [], account: null, editing: null, group: 'setup_type' };
+  const SETUP_TYPES = ['Range Rejection', 'Deviation', 'Swing Failure', 'Diagonal Retest', 'EMA Breakout', 'Distribution Short'];
+  const fmtR = (v) => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + v.toFixed(2) + 'R';
+  const fmtN = (v, d) => v == null || v === '' || !isFinite(v) ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 2 : 4) });
+  const toneOf = (v) => v == null || !isFinite(v) || v === 0 ? '' : v > 0 ? 'ok' : 'bad';
+  function calcT(t) {
+    const dir = t.direction === 'short' ? -1 : 1, closed = t.exit != null;
+    const risk = t.stop != null ? (t.entry - t.stop) * dir : null;
+    return { closed, r: closed && risk > 0 ? ((t.exit - t.entry) * dir) / risk : null,
+      pnl: closed && t.qty != null ? dir * (t.exit - t.entry) * t.qty - (t.fees || 0) : null,
+      risk_usd: risk > 0 && t.qty != null ? risk * t.qty : null };
+  }
+  function statsT(rows) {
+    const cl = rows.filter(t => t.exit != null).sort((a, b) => (a.closed || a.opened).localeCompare(b.closed || b.opened));
+    const rs = cl.map(t => calcT(t).r).filter(v => v != null), w = rs.filter(v => v > 0), l = rs.filter(v => v < 0);
+    const gw = w.reduce((a, b) => a + b, 0), gl = -l.reduce((a, b) => a + b, 0);
+    let cum = 0, peak = 0, dd = 0; rs.forEach(r => { cum += r; peak = Math.max(peak, cum); dd = Math.min(dd, cum - peak); });
+    return { n: cl.length, withR: rs.length, win: rs.length ? w.length / rs.length : null, avg: rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null, pf: gl > 0 ? gw / gl : gw > 0 ? Infinity : null, total: rs.reduce((a, b) => a + b, 0), dd };
+  }
+
+  async function loadJournal() {
+    try { const r = await api('/api/trades'); J.rows = r.rows; J.account = r.account_usd; } catch (e) { banner(e.message); return; }
+    renderJournal();
+  }
+
+  function renderJournal() {
+    const box = $('#journal'); box.textContent = '';
+    const open = J.rows.filter(t => t.exit == null), s = statsT(J.rows);
+    const openRisk = open.map(t => calcT(t).risk_usd).filter(v => v != null).reduce((a, b) => a + b, 0);
+    const tiles = mk('div', { class: 'tiles' });
+    const tile = (k, v, sub, cls) => tiles.append(mk('div', { class: 'tile' }, mk('div', { class: 'k', text: k }), mk('div', { class: 'v ' + (cls || ''), text: v }), sub ? mk('div', { class: 's', text: sub }) : null));
+    tile('Closed trades', String(s.n), `${open.length} open`);
+    tile('Win rate', s.win == null ? '—' : Math.round(s.win * 100) + '%');
+    tile('Average R', fmtR(s.avg), 'expectancy per trade', toneOf(s.avg));
+    tile('Profit factor', s.pf == null ? '—' : s.pf === Infinity ? 'all wins' : s.pf.toFixed(2), '', s.pf == null ? '' : s.pf >= 1 ? 'ok' : 'bad');
+    tile('Total', s.withR ? fmtR(s.total) : '—', '', toneOf(s.total));
+    tile('Worst drawdown', s.withR ? fmtR(s.dd) : '—', 'peak to trough', s.dd < 0 ? 'bad' : '');
+    const pct = J.account ? openRisk / J.account : null;
+    tile('Open risk', openRisk ? fmtN(openRisk, 0) + ' USD' : '—', pct == null ? 'set your account size' : (pct * 100).toFixed(1) + '% of the account', pct != null && pct > 0.05 ? 'bad' : '');
+    box.append(tiles);
+
+    const acct = mk('input', { type: 'text', inputmode: 'decimal', placeholder: 'e.g. 1800', 'aria-label': 'Account size in USD' }); acct.value = J.account ?? '';
+    const saveAcct = async () => { try { const r = await api('/api/journal/settings', { method: 'PUT', body: JSON.stringify({ account_usd: acct.value }) }); J.account = r.account_usd; renderJournal(); } catch (e) { banner(e.message); } };
+    acct.addEventListener('change', saveAcct);
+    box.append(mk('div', { class: 'plan-head j-bar' },
+      mk('label', { class: 'f' }, 'Account size (USD)', acct),
+      mk('div', { class: 'plan-actions' },
+        mk('a', { href: '/api/export/trades.csv', class: 'muted', text: 'Export CSV' }),
+        mk('button', { class: 'primary', type: 'button', text: 'New trade', onclick: () => { J.editing = {}; renderJournal(); setTimeout(() => $('#j-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); } }))));
+    if (pct != null && pct > 0.05) box.append(mk('div', { class: 'banner', text: `Open risk is ${(pct * 100).toFixed(0)}% of the account. If every open stop is hit, that is the loss. Your framework risks 1 to 2.5% per trade.` }));
+
+    if (J.editing) box.append(tradeForm(J.editing));
+
+    const sec = (title, hint, rows) => {
+      const list = mk('div', { class: 'tl' });
+      rows.forEach(t => list.append(tradeRow(t)));
+      if (!rows.length) list.append(mk('div', { class: 'tl-empty', text: title === 'Open' ? 'No open positions.' : 'No closed trades yet. Close a trade by adding its exit and date.' }));
+      box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: title }), mk('span', { class: 'muted', text: hint })), list));
+    };
+    sec('Open', 'tap a trade to edit or close it', open.sort((a, b) => b.opened.localeCompare(a.opened)));
+    sec('Closed', 'newest first', J.rows.filter(t => t.exit != null).sort((a, b) => (b.closed || '').localeCompare(a.closed || '')));
+
+    // Where is the edge?
+    const groups = [['setup_type', 'Setup type'], ['tier', 'Tier'], ['conviction', 'Conviction'], ['process', 'Process'], ['align', 'With or against rule'], ['asset', 'Asset'], ['direction', 'Direction']];
+    const bar = mk('div', { class: 'seg', role: 'group', 'aria-label': 'Group by' });
+    groups.forEach(([k, l]) => bar.append(mk('button', { type: 'button', 'aria-pressed': String(J.group === k), text: l, onclick: () => { J.group = k; renderJournal(); } })));
+    const by = new Map(); J.rows.filter(t => t.exit != null).forEach(t => { const g = String(t[J.group] || '') || '(none)'; by.set(g, [...(by.get(g) || []), t]); });
+    const tbl = mk('table', { class: 'jt' });
+    tbl.append(mk('thead', {}, mk('tr', {}, ...['Group', 'Trades', 'Win', 'Avg R', 'Total R', 'PF'].map((h, i) => mk('th', { class: i ? 'r' : '', text: h })))));
+    const tb = mk('tbody');
+    [...by.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([g, ts]) => {
+      const st = statsT(ts);
+      tb.append(mk('tr', { class: st.n < 30 ? 'thin' : '' }, mk('td', { text: g }), mk('td', { class: 'r', text: String(st.n) }), mk('td', { class: 'r', text: st.win == null ? '—' : Math.round(st.win * 100) + '%' }),
+        mk('td', { class: 'r ' + toneOf(st.avg), text: fmtR(st.avg) }), mk('td', { class: 'r ' + toneOf(st.total), text: fmtR(st.total) }), mk('td', { class: 'r', text: st.pf == null ? '—' : st.pf === Infinity ? '∞' : st.pf.toFixed(2) })));
+    });
+    if (!by.size) tb.append(mk('tr', {}, mk('td', { colspan: '6', class: 'muted', text: 'Fills in as trades close.' })));
+    tbl.append(tb);
+    box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'Where is the edge?' }), mk('span', { class: 'muted', text: 'closed trades with a stop; under 30 trades is too few to judge' })), bar, mk('div', { class: 'tscroll' }, tbl)));
+  }
+
+  function tradeRow(t) {
+    const c = calcT(t);
+    const right = c.closed ? mk('div', { class: 'tr-res' }, mk('b', { class: toneOf(c.r), text: fmtR(c.r) }), mk('span', { class: 'muted', text: c.pnl != null ? fmtN(c.pnl, 0) + ' USD' : '' }))
+      : mk('div', { class: 'tr-res' }, mk('b', { text: c.risk_usd != null ? fmtN(c.risk_usd, 0) + ' USD' : '—' }), mk('span', { class: 'muted', text: 'at risk' + (J.account && c.risk_usd ? ' · ' + (c.risk_usd / J.account * 100).toFixed(1) + '%' : '') }));
+    const el = mk('button', { type: 'button', class: 'trow', onclick: () => { J.editing = t; renderJournal(); setTimeout(() => $('#j-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); } },
+      mk('div', { class: 'tr-id' }, mk('span', { class: 'tr-asset', text: t.asset }), mk('span', { class: 'pill ' + (t.direction === 'short' ? 'short' : 'long'), text: t.direction.toUpperCase() }), t.tier ? mk('span', { class: 'pill', text: 'Tier ' + t.tier }) : null),
+      mk('div', { class: 'tr-mid' }, mk('span', { text: [t.setup_type, t.setup].filter(Boolean).join(' · ') || 'No setup noted' }),
+        mk('span', { class: 'muted', text: `${fmtDate(t.opened)}${t.closed ? ' to ' + fmtDate(t.closed) : ''} · entry ${fmtN(t.entry)} · stop ${fmtN(t.stop)}${c.closed ? ' · exit ' + fmtN(t.exit) : ''}${t.process === 'Off-process' ? ' · off-process' : ''}` })),
+      right);
+    return el;
+  }
+
+  function tradeForm(t) {
+    const isNew = !t.id;
+    const form = mk('form', { class: 'card', id: 'j-form', novalidate: '' });
+    const sel = (label, name, value, opts) => { const s = mk('select', { name }); opts.forEach(o => { const [v, txt] = Array.isArray(o) ? o : [o, o]; const op = mk('option', { value: v, text: txt }); if ((value ?? '') === v) op.selected = true; s.append(op); }); return mk('label', { class: 'f' }, label, s, mk('span', { class: 'msg' })); };
+    const date = (label, name, value) => { const i = mk('input', { type: 'date', name }); i.value = value || ''; return mk('label', { class: 'f' }, label, i, mk('span', { class: 'msg' })); };
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
+    form.append(mk('h3', {}, isNew ? 'New trade' : t.asset + ' ' + t.direction, mk('small', { text: isNew ? 'leave exit empty while it is open' : (t.exit == null ? 'open' : 'closed') + (t.align ? ' · ' + t.align : '') })));
+    form.append(mk('div', { class: 'jgrid' },
+      date('Opened', 'opened', t.opened || today), date('Closed', 'closed', t.closed),
+      sel('Market', 'market', t.market || 'Crypto', ['Crypto', 'Index', 'Stock', 'Commodity', 'FX']),
+      field('Asset', 'asset', t.asset, { placeholder: 'BTC, ES1!, XAUUSD' }),
+      sel('Direction', 'direction', t.direction || 'long', [['long', 'Long'], ['short', 'Short']]),
+      sel('Trade type', 'trade_type', t.trade_type || 'swing', [['swing', 'Swing'], ['day', 'Day']]),
+      sel('Setup type', 'setup_type', t.setup_type, [['', 'Choose'], ...SETUP_TYPES]),
+      sel('Tier', 'tier', t.tier, [['', 'No tier'], 'A', 'B', 'C']),
+      sel('Conviction', 'conviction', t.conviction, [['', 'Choose'], 'Setup Only', 'Setup + Catalyst']),
+      sel('Macro cycle', 'macro_choice', t.macro_choice, [['', 'Not set'], 'Uptrend intact', 'Exhaustion warning', 'Uptrend weak']),
+      sel('Process', 'process', t.process, [['', 'Choose'], 'On-process', 'Off-process']),
+      sel('Focus (1 to 5)', 'focus', t.focus, [['', 'Choose'], '1', '2', '3', '4', '5']),
+      field('Entry', 'entry', t.entry, { numeric: true }), field('Stop', 'stop', t.stop, { numeric: true }), field('Exit', 'exit', t.exit, { numeric: true }),
+      field('Size (units)', 'qty', t.qty, { numeric: true, hint: 'units of price movement: lots × contract size' }), field('Fees (USD)', 'fees', t.fees, { numeric: true })));
+    form.append(field('Setup detail', 'setup', t.setup, { placeholder: 'e.g. sweep of 4,150 and reclaim' }));
+    form.append(field('Notes', 'notes', t.notes, { textarea: true, rows: 4 }));
+    const calcLine = mk('span', { class: 'muted j-calc' });
+    const live = () => { const d = Object.fromEntries(new FormData(form).entries()); const num = (v) => v === '' ? null : Number(String(v).replace(/[\s,']/g, '')); const c = calcT({ direction: d.direction, entry: num(d.entry), stop: num(d.stop), exit: num(d.exit), qty: num(d.qty), fees: num(d.fees) });
+      calcLine.textContent = [c.risk_usd != null ? `Risk ${fmtN(c.risk_usd, 0)} USD${J.account ? ' (' + (c.risk_usd / J.account * 100).toFixed(1) + '% of the account)' : ''}` : '', c.r != null ? 'Result ' + fmtR(c.r) : '', c.pnl != null ? 'P&L ' + fmtN(c.pnl, 0) + ' USD' : ''].filter(Boolean).join(' · '); };
+    form.addEventListener('input', live); live();
+    const save = mk('button', { class: 'primary', type: 'submit', text: isNew ? 'Save trade' : 'Save changes' });
+    const del = isNew ? null : mk('button', { class: 'small', type: 'button', text: 'Delete', onclick: async () => { if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Tap again to delete'; return; } try { await api('/api/trades/' + t.id, { method: 'DELETE' }); J.editing = null; banner('Trade deleted.', true); loadJournal(); } catch (e) { banner(e.message); } } });
+    form.append(mk('div', { class: 'card-foot' }, calcLine, del, mk('button', { class: 'ghost', type: 'button', text: 'Cancel', onclick: () => { J.editing = null; renderJournal(); } }), save));
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const body = Object.fromEntries(new FormData(form).entries());
+      const id = t.id || ('t-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6));
+      save.disabled = true;
+      try { await api('/api/trades/' + id, { method: 'PUT', body: JSON.stringify(body) }); J.editing = null; banner(isNew ? 'Trade saved.' : 'Changes saved.', true); await loadJournal(); }
+      catch (e) { showErrors(form, e.errors); banner(e.message); }
+      finally { save.disabled = false; }
+    });
+    return form;
+  }
 
   // ---------- daily routine (2 Dec 2026) ----------
   // Marc's daily routine ("AFK Capital: daily routine", 30 Nov 2026). Ticks of the day and weekend steps are
@@ -535,6 +671,6 @@
   loadLevels(); loadPlan();
   let start = new URLSearchParams(location.search).get('tab') || 'daily';
   if (!new URLSearchParams(location.search).get('tab')) { try { start = localStorage.getItem('afk.tab') || 'daily'; } catch { /* ignore */ } }
-  show(['levels', 'plan', 'daily', 'prep', 'alerts', 'history'].includes(start) ? start : 'daily');
+  show(['levels', 'plan', 'daily', 'prep', 'alerts', 'journal', 'history'].includes(start) ? start : 'daily');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();

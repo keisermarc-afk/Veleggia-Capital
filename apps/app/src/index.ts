@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
 import {
   validateLevel, validatePlan, sortLevels, toCsv, LEVEL_COLUMNS, PLAN_COLUMNS, ASSETS,
-  validatePrep, buildAuto, suggestTier, PREP_ASSETS,
+  validatePrep, buildAuto, suggestTier, PREP_ASSETS, validateTrade, ruleMarket, type Trade,
   type LevelRow, type PlanRow, type PrepData, type PrepAsset,
 } from '../../../packages/data/src';
 import { requireAccess, sameOrigin } from './auth';
-import { runCheck, kvGet, noteFor } from './check';
+import { runCheck, kvGet, kvSet, noteFor } from './check';
 import { getVapid, sendToAll } from './push';
 import type { Env } from './env';
 
@@ -138,6 +138,72 @@ app.put('/api/prep/:asset', async c => {
     db.prepare('INSERT INTO weekly_prep_history (week_start, asset, data, saved_at, saved_by) VALUES (?, ?, ?, ?, ?)').bind(v.week_start, v.asset, json, at, by),
   ]);
   return c.json({ asset: v.asset, data, updated_at: at, suggestions: sugg });
+});
+
+// ---------- Trade journal (3 Dec 2026) ----------
+app.get('/api/trades', async c => {
+  const { results } = await c.env.DB.prepare('SELECT data FROM trades ORDER BY opened DESC').all<{ data: string }>();
+  const settings = await kvGet<{ account_usd: number | null }>(c.env.DB, 'journal_settings');
+  return c.json({ rows: results.map(r => JSON.parse(r.data) as Trade), account_usd: settings?.account_usd ?? null });
+});
+app.put('/api/trades/:id', async c => {
+  const id = c.req.param('id');
+  if (!/^[a-z0-9-]{4,60}$/.test(id)) return c.json({ error: 'Bad trade id.' }, 400);
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  if (!body) return c.json({ error: 'Send the trade as JSON.' }, 400);
+  const v = validateTrade(body, id);
+  if (!v.ok) return c.json({ error: 'Some fields need fixing.', errors: v.errors }, 422);
+  const db = c.env.DB, at = nowIso(), by = c.get('email');
+  const prevRow = await db.prepare('SELECT data FROM trades WHERE id = ?').bind(id).first<{ data: string }>();
+  const prev = prevRow ? JSON.parse(prevRow.data) as Trade : null;
+  const t: Trade = { ...v.trade, created: prev?.created || at, updated: at };
+  // Rule tag at entry (BTC, ETH, S&P, Nasdaq): the app's rule state from the hourly check, only for a trade opened
+  // in the last 3 days (an older one would get today's state, which is not the state at entry).
+  const changed = !prev || prev.opened !== t.opened || prev.asset !== t.asset || prev.direction !== t.direction;
+  if (!changed) { t.rule_state = prev!.rule_state; t.align = prev!.align; }
+  else {
+    const m = ruleMarket(t.asset);
+    const fresh = Date.parse(t.opened + 'T00:00:00Z') >= Date.now() - 3 * 864e5;
+    if (!m) { t.rule_state = ''; t.align = 'No rule market'; }
+    else if (!fresh) { t.rule_state = ''; t.align = 'Not tagged (older trade)'; }
+    else {
+      const snap = await kvGet<{ rules: Record<string, Record<string, unknown>[]> }>(db, 'rules_snapshot');
+      const row = m === 'BTC' || m === 'ETH' ? snap?.rules.crypto_trend?.find(x => x.asset === m) : snap?.rules.equity_health?.find(x => x.ticker === m);
+      const st = String((m === 'BTC' || m === 'ETH' ? row?.confirmed : row?.state) || '');
+      const good = st === 'Bullish' || st === 'Healthy', bad = st === 'Bearish' || st === 'Below EMA200', lg = t.direction === 'long';
+      t.rule_state = st;
+      t.align = !st ? 'Not tagged' : (lg && good) || (!lg && bad) ? 'With rule' : (lg && bad) || (!lg && good) ? 'Against rule' : 'No clear signal';
+    }
+  }
+  const json = JSON.stringify(t);
+  await db.batch([
+    db.prepare(`INSERT INTO trades (id, data, opened, updated_at) VALUES (?1, ?2, ?3, ?4)
+      ON CONFLICT(id) DO UPDATE SET data = ?2, opened = ?3, updated_at = ?4`).bind(id, json, t.opened, at),
+    db.prepare('INSERT INTO trades_history (id, data, saved_at, saved_by) VALUES (?, ?, ?, ?)').bind(id, json, at, by),
+  ]);
+  return c.json({ trade: t });
+});
+app.delete('/api/trades/:id', async c => {
+  const id = c.req.param('id'), db = c.env.DB;
+  const row = await db.prepare('SELECT data FROM trades WHERE id = ?').bind(id).first<{ data: string }>();
+  if (!row) return c.json({ error: 'Not found.' }, 404);
+  await db.batch([
+    db.prepare("INSERT INTO trades_history (id, data, saved_at, saved_by, action) VALUES (?, ?, ?, ?, 'delete')").bind(id, row.data, nowIso(), c.get('email')),
+    db.prepare('DELETE FROM trades WHERE id = ?').bind(id),
+  ]);
+  return c.json({ ok: true });
+});
+app.put('/api/journal/settings', async c => {
+  const b = await c.req.json<{ account_usd?: unknown }>().catch(() => null);
+  const v = b?.account_usd === '' || b?.account_usd == null ? null : Number(String(b.account_usd).replace(/[\s,']/g, ''));
+  if (v !== null && !(v > 0)) return c.json({ error: 'Account size must be a positive number.' }, 422);
+  await kvSet(c.env.DB, 'journal_settings', { account_usd: v });
+  return c.json({ account_usd: v });
+});
+app.get('/api/export/trades.csv', async c => {
+  const { results } = await c.env.DB.prepare('SELECT data FROM trades ORDER BY opened').all<{ data: string }>();
+  const cols = ['id', 'opened', 'closed', 'market', 'asset', 'direction', 'trade_type', 'setup_type', 'setup', 'tier', 'conviction', 'macro_choice', 'process', 'focus', 'entry', 'stop', 'exit', 'qty', 'fees', 'rule_state', 'align', 'notes'];
+  return csvResponse(toCsv(cols, results.map(r => JSON.parse(r.data))), 'trades.csv');
 });
 
 // ---------- Daily routine (2 Dec 2026) ----------

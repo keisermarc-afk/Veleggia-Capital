@@ -25,6 +25,7 @@
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button role="tab" data-tab="daily" aria-selected="false">Daily</button>
       <button role="tab" data-tab="alerts" aria-selected="false">Alerts</button>
+      <button role="tab" data-tab="journal" aria-selected="false">Journal</button>
       <button role="tab" data-tab="levels" aria-selected="false">Levels</button>
       <button role="tab" data-tab="plan" aria-selected="false">Plan</button>
       <button role="tab" data-tab="prep" aria-selected="false">Prep</button>
@@ -60,6 +61,11 @@
       </div>
       <p class="lead">Your daily routine: enter everything here in the app, look at everything on the dashboard. Ticks are kept per day and start fresh each morning.</p>
       <div id="daily-sections"></div>
+    </section>
+
+    <section id="tab-journal" class="tab" hidden>
+      <p class="lead">Every trade, open and closed, measured in R (the result in units of the risk you took to the stop). Tag the setup type and the tier from your prep, so the edge table can show where your results come from.</p>
+      <div id="journal"></div>
     </section>
 
     <section id="tab-prep" class="tab" hidden>
