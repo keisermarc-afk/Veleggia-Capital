@@ -61,5 +61,5 @@ jobs:
           q alerts_since_15nov "SELECT at, key, asset, type, level FROM alerts WHERE at >= '2026-11-15' ORDER BY id"
           q prep_kv "SELECT k, updated_at, substr(v, 1, 700) AS v FROM app_kv WHERE k IN ('prep_extra', 'calendar')"
           q weekly_prep "SELECT week_start, asset, updated_at FROM weekly_prep ORDER BY week_start DESC, asset LIMIT 10"
-          q trades "SELECT id, opened, json_extract(data, '$.asset') AS asset, json_extract(data, '$.entry') AS entry, json_extract(data, '$.stop') AS stop, json_extract(data, '$.qty') AS qty, updated_at FROM trades ORDER BY opened"
+          q trades "SELECT id, opened, json_extract(data, '$.closed') AS closed, json_extract(data, '$.asset') AS asset, json_extract(data, '$.entry') AS entry, json_extract(data, '$.stop') AS stop, json_extract(data, '$.exit') AS exit, json_extract(data, '$.qty') AS qty, updated_at FROM trades ORDER BY opened"
           q journal_settings "SELECT k, v FROM app_kv WHERE k = 'journal_settings'"
