@@ -450,6 +450,10 @@
       const ids = DAILY.filter(g => g.saved && (!g.weekend || wd === 0 || wd === 6)).flatMap(g => g.items.map(i => i[0]));
       $('#daily-progress').textContent = `${ids.filter(i => done.has(i)).length} of ${ids.length} done today`;
     };
+    // BTC value levels on top (4 Dec 2026): realized price, LTH cost basis, balanced price.
+    const vl = mk('div', { class: 'vl' });
+    box.append(mk('div', { class: 'sec', id: 'value-levels' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'BTC value levels' }), mk('span', { class: 'muted', id: 'vl-note', text: 'Loading…' })), vl));
+    loadValueLevels(vl);
     // Who does what (the routine's first section).
     const who = mk('div', { class: 'hist' });
     WHO.forEach(([t, d]) => who.append(mk('div', { class: 'h' }, mk('b', { text: t }), mk('span', { text: d }))));
@@ -481,6 +485,36 @@
     const rules = mk('ul', { class: 'muted' }); RULES.forEach(r => rules.append(mk('li', { text: r })));
     box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'Rules of thumb' })), rules));
     progress();
+  }
+
+  // ---------- BTC value levels (4 Dec 2026) ----------
+  const usd = (v) => v == null || !isFinite(v) ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 });
+  const shortDay = (d) => d ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' }) : '';
+  async function loadValueLevels(box) {
+    let r;
+    try { r = await api('/api/onchain'); } catch (e) { $('#vl-note').textContent = e.message; return; }
+    const L = r.latest || {}, live = r.btc_last?.close ?? L.btc_close?.value ?? null;
+    const liveWhen = r.btc_last ? 'last hourly close' : L.btc_close ? 'daily close ' + shortDay(L.btc_close.day) : '';
+    box.textContent = '';
+    box.append(mk('div', { class: 'vl-t' }, mk('span', { class: 'muted', text: 'BTC' }), mk('b', { text: usd(live) }), mk('span', { class: 'muted', text: liveWhen })));
+    const tiles = [
+      ['Realized price', 'average cost of all coins', L.realized_price],
+      ['LTH cost basis', 'held 155 days or more', L.lth_realized_price],
+      ['Balanced price', 'realized minus transferred price', L.balanced_price],
+    ];
+    for (const [name, hint, x] of tiles) {
+      const dist = x && live ? (live / x.value - 1) * 100 : null;
+      const d = dist == null ? mk('span', { class: 'muted', text: '—' })
+        : mk('span', { class: dist >= 0 ? 'ok' : 'bad', text: `BTC ${Math.abs(dist).toFixed(1)}% ${dist >= 0 ? 'above' : 'below'}` });
+      box.append(mk('div', { class: 'vl-t' }, mk('span', { class: 'muted', text: name }), mk('b', { text: x ? usd(x.value) : '—' }), d,
+        mk('span', { class: 'muted', text: x ? `${hint} · ${shortDay(x.day)}` : 'first values after the next daily fetch' })));
+    }
+    const st = r.status;
+    const note = !st ? 'Daily from BGeometrics; first fetch after the next hourly check.'
+      : !st.ok ? 'Last fetch failed: ' + (st.error || 'unknown') + ' Next try later today.'
+      : st.plan === 'free' ? 'Daily, BGeometrics free data: realized prices run about a week behind. Balanced price anchored on 2 Dec (CoinGlass).'
+      : 'Daily, BGeometrics. Balanced price worked out from the full history.';
+    $('#vl-note').textContent = note;
   }
 
   // ---------- weekly prep (30 Nov 2026) ----------

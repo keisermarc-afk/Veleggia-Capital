@@ -49,6 +49,10 @@ export async function runCheck(env: Env, now: Date, opts: { send: boolean; origi
       extra[a] = { weekly: weeklyEmas(m[lc + '_daily'] || [], now), monthly_open: monthlyOpen(m['ohlc_' + lc] || [], now) };
     }
     await kvSet(db, 'prep_extra', extra);
+    // Latest BTC hourly close (New York time from FMP), for the on-chain levels panel (4 Dec 2026).
+    const btcH = ((market as unknown as { hourly?: Record<string, { date: string; close: number | string }[]> }).hourly?.BTC || []).slice()
+      .sort((a, b) => a.date < b.date ? 1 : -1)[0];
+    if (btcH && Number.isFinite(Number(btcH.close))) await kvSet(db, 'btc_last', { date_ny: btcH.date, close: Number(btcH.close) });
     // High-impact US calendar for the prep sheet, refreshed every 6 hours; a failure is only noted.
     const cal = await kvGet<{ at: string }>(db, 'calendar');
     if (!cal || now.getTime() - Date.parse(cal.at) > 6 * 36e5) {

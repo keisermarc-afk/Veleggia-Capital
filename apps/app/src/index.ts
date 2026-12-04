@@ -7,6 +7,8 @@ import {
 import { requireAccess, sameOrigin } from './auth';
 import { runCheck, kvGet, kvSet, noteFor } from './check';
 import { getVapid, sendToAll } from './push';
+import { updateOnchain, type OnchainStatus } from './onchain';
+import { latestLevels, onchainCsvRows, ONCHAIN_COLUMNS, type OnchainRow } from '../../../packages/data/src';
 import type { Env } from './env';
 
 type App = { Bindings: Env; Variables: { email: string } };
@@ -226,6 +228,25 @@ app.put('/api/daily', async c => {
   return c.json({ ok: true });
 });
 
+// ---------- BTC on-chain levels (4 Dec 2026) ----------
+app.get('/api/onchain', async c => {
+  const db = c.env.DB;
+  const { results } = await db.prepare('SELECT * FROM (SELECT * FROM onchain_daily ORDER BY day DESC LIMIT 400) ORDER BY day').all<OnchainRow & { method: string }>();
+  const btc = await kvGet<{ date_ny: string; close: number }>(db, 'btc_last');
+  const status = await kvGet<OnchainStatus>(db, 'onchain_status');
+  return c.json({ latest: latestLevels(results), btc_last: btc, status, method: results[results.length - 1]?.method ?? null,
+    rows: results.slice(-120).map(r => ({ day: r.day, btc_close: r.btc_close, realized_price: r.realized_price, lth_realized_price: r.lth_realized_price, balanced_price: r.balanced_price })) });
+});
+/** Fetch now instead of waiting for the next daily run (counts against the source's daily request limit). */
+app.post('/api/onchain/run', async c => {
+  const r = await updateOnchain(c.env, new Date(), { force: true });
+  return c.json(r ?? { ok: false, error: 'Not run.' }, r?.ok ? 200 : 502);
+});
+app.get('/api/export/onchain_levels.csv', async c => {
+  const { results } = await c.env.DB.prepare('SELECT * FROM onchain_daily ORDER BY day').all<Record<string, string>>();
+  return csvResponse(toCsv(ONCHAIN_COLUMNS, onchainCsvRows(results)), 'onchain_levels.csv');
+});
+
 // ---------- Exports in the dashboard's file format ----------
 const csvResponse = (body: string, name: string) => new Response(body, {
   headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' },
@@ -288,6 +309,9 @@ export default {
   fetch: app.fetch,
   // The schedule (wrangler.jsonc "triggers"): run the rule check and push new alerts.
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(runCheck(env, new Date(event.scheduledTime), { send: true, origin: 'https://afk-capital.keiser-marc.workers.dev' }).then(() => undefined));
+    const now = new Date(event.scheduledTime);
+    ctx.waitUntil(runCheck(env, now, { send: true, origin: 'https://afk-capital.keiser-marc.workers.dev' }).then(() => undefined));
+    // BTC on-chain levels: at most once a day once the source has the day's data; separate from the rule check.
+    ctx.waitUntil(updateOnchain(env, now).then(() => undefined, e => console.error('onchain: ' + (e as Error).message)));
   },
 };

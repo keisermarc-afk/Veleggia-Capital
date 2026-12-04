@@ -34,4 +34,6 @@ jobs:
           x levels "SELECT * FROM range_levels"
           x plan "SELECT * FROM weekly_plan ORDER BY pos"
           x alerts "SELECT at, key, asset, type, level, message FROM alerts ORDER BY id DESC LIMIT 80"
-          npx vite-node ../../tools/export-csv.ts /tmp/levels.json /tmp/plan.json /tmp/alerts.json
+          # BTC on-chain levels (4 Dec 2026): the last 400 days, for the dashboard's top panel.
+          x onchain "SELECT * FROM onchain_daily ORDER BY day DESC LIMIT 400"
+          npx vite-node ../../tools/export-csv.ts /tmp/levels.json /tmp/plan.json /tmp/alerts.json /tmp/onchain.json

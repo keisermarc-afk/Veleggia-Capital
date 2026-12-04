@@ -9,6 +9,8 @@ export interface Env {
   ALLOWED_EMAILS?: string;
   /** FMP API key: a Worker secret set by Marc in the Cloudflare dashboard. Never in the repo. */
   FMP_API_KEY?: string;
+  /** Optional BGeometrics (bitcoin-data.com) API token for the on-chain levels: a Worker secret set by Marc. Without it the free plan is used. */
+  BGEOMETRICS_TOKEN?: string;
   /** Only in .dev.vars: a local mock of FMP serving the test fixtures. */
   DEV_FMP_BASE_URL?: string;
   /** Only in .dev.vars for `wrangler dev` on localhost: "local-dev-only". */
