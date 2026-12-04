@@ -33,6 +33,9 @@ export async function updateOnchain(env: Env, now: Date, opts: { force?: boolean
   const latestStored = await db.prepare('SELECT day FROM onchain_daily WHERE btc_close IS NOT NULL AND cdd IS NOT NULL ORDER BY day DESC LIMIT 1').first<{ day: string }>();
   const methodDone = await kvGet<'anchor' | 'exact'>(db, 'onchain_method');
   const exactNeeded = plan === 'paid' && methodDone !== 'exact';
+  // Free plan: fetched by GitHub Actions (.github/workflows/onchain.yml), because BGeometrics counts its free
+  // limit per IP address and Cloudflare's shared addresses get HTTP 429. The Worker fetches only with a key.
+  if (plan === 'free' && !opts.force) return null;
   if (!opts.force) {
     if (now.getUTCHours() < 3) return null; // the source updates about 02:30 UTC
     if (!exactNeeded && latestStored && latestStored.day >= yesterday && last?.ok) return null; // today's data is in
