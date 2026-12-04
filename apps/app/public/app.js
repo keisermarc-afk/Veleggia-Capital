@@ -245,7 +245,11 @@
     const risk = t.stop != null ? (t.entry - t.stop) * dir : null;
     return { closed, r: closed && risk > 0 ? ((t.exit - t.entry) * dir) / risk : null,
       pnl: closed && t.qty != null ? dir * (t.exit - t.entry) * t.qty - (t.fees || 0) : null,
-      risk_usd: risk > 0 && t.qty != null ? risk * t.qty : null };
+      // open risk at the current (trailed) stop; a stop in profit locks R and USD in (4 Dec 2026)
+      ...(() => { const cur = t.stop_now ?? t.stop, rn = cur != null ? (t.entry - cur) * dir : null;
+        return { risk_usd: rn != null && t.qty != null ? Math.max(0, rn) * t.qty : null,
+          locked_r: rn != null && rn < 0 && risk > 0 ? -rn / risk : null, locked_usd: rn != null && rn < 0 && t.qty != null ? -rn * t.qty : null,
+          at_be: rn === 0 }; })() };
   }
   function statsT(rows) {
     const cl = rows.filter(t => t.exit != null).sort((a, b) => (a.closed || a.opened).localeCompare(b.closed || b.opened));
@@ -273,6 +277,7 @@
     const box = $('#journal'); box.textContent = '';
     const open = J.rows.filter(t => t.exit == null), s = statsT(J.rows);
     const openRisk = open.map(t => calcT(t).risk_usd).filter(v => v != null).reduce((a, b) => a + b, 0);
+    const locked = open.map(t => calcT(t).locked_usd).filter(v => v != null).reduce((a, b) => a + b, 0);
     const tiles = mk('div', { class: 'tiles' });
     const tile = (k, v, sub, cls) => tiles.append(mk('div', { class: 'tile' }, mk('div', { class: 'k', text: k }), mk('div', { class: 'v ' + (cls || ''), text: v }), sub ? mk('div', { class: 's', text: sub }) : null));
     tile('Closed trades', String(s.n), `${open.length} open`);
@@ -285,7 +290,7 @@
     tile('Total', s.withR ? fmtR(s.total) : '—', '', toneOf(s.total));
     tile('Worst drawdown', s.withR ? fmtR(s.dd) : '—', 'peak to trough', s.dd < 0 ? 'bad' : '');
     const pct = J.account ? openRisk / J.account : null;
-    tile('Open risk', openRisk ? fmtN(openRisk, 0) + ' USD' : '—', !open.length ? 'no open positions' : pct == null ? 'set your account size' : (pct * 100).toFixed(1) + '% of the account', pct != null && pct > 0.05 ? 'bad' : '');
+    tile('Open risk', openRisk ? fmtN(openRisk, 0) + ' USD' : open.length ? '0 USD' : '—', locked ? `${fmtN(locked, 0)} USD locked in by stops in profit` + (openRisk && pct != null ? ` · ${(pct * 100).toFixed(1)}% at risk` : '') : !open.length ? 'no open positions' : pct == null ? 'set your account size' : (pct * 100).toFixed(1) + '% of the account', pct != null && pct > 0.05 ? 'bad' : '');
     box.append(tiles);
 
     const acct = mk('input', { type: 'text', inputmode: 'decimal', placeholder: 'e.g. 1800', 'aria-label': 'Account size in USD' }); acct.value = J.account ?? '';
@@ -330,11 +335,13 @@
   function tradeRow(t) {
     const c = calcT(t);
     const right = c.closed ? mk('div', { class: 'tr-res' }, mk('b', { class: toneOf(c.r), text: fmtR(c.r) }), mk('span', { class: 'muted', text: c.pnl != null ? fmtN(c.pnl, 0) + ' USD' : '' }))
+      : c.locked_r != null ? mk('div', { class: 'tr-res' }, mk('b', { class: 'ok', text: '+' + c.locked_r.toFixed(2) + 'R' }), mk('span', { class: 'muted', text: 'locked' + (c.locked_usd != null ? ' · ' + fmtN(c.locked_usd, 0) + ' USD' : '') }))
+      : c.at_be ? mk('div', { class: 'tr-res' }, mk('b', { text: '0 USD' }), mk('span', { class: 'muted', text: 'stop at break-even' }))
       : mk('div', { class: 'tr-res' }, mk('b', { text: c.risk_usd != null ? fmtN(c.risk_usd, 0) + ' USD' : '—' }), mk('span', { class: 'muted', text: 'at risk' + (J.account && c.risk_usd ? ' · ' + (c.risk_usd / J.account * 100).toFixed(1) + '%' : '') }));
     const el = mk('button', { type: 'button', class: 'trow', onclick: () => { J.editing = t; renderJournal(); setTimeout(() => $('#j-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); } },
       mk('div', { class: 'tr-id' }, mk('span', { class: 'tr-asset', text: t.asset }), mk('span', { class: 'pill ' + (t.direction === 'short' ? 'short' : 'long'), text: t.direction.toUpperCase() }), t.tier ? mk('span', { class: 'pill', text: 'Tier ' + t.tier }) : null),
       mk('div', { class: 'tr-mid' }, mk('span', { text: [t.setup_type, t.setup].filter(Boolean).join(' · ') || 'No setup noted' }),
-        mk('span', { class: 'muted', text: `${fmtDate(t.opened)}${t.closed ? ' to ' + fmtDate(t.closed) : ''} · entry ${fmtN(t.entry)} · stop ${fmtN(t.stop)}${c.closed ? ' · exit ' + fmtN(t.exit) : ''}${t.process === 'Off-process' ? ' · off-process' : ''}` })),
+        mk('span', { class: 'muted', text: `${fmtDate(t.opened)}${t.closed ? ' to ' + fmtDate(t.closed) : ''} · entry ${fmtN(t.entry)} · stop ${fmtN(t.stop)}${t.stop_now != null && t.stop_now !== t.stop && !c.closed ? ' → ' + fmtN(t.stop_now) : ''}${c.closed ? ' · exit ' + fmtN(t.exit) : ''}${t.process === 'Off-process' ? ' · off-process' : ''}` })),
       right);
     return el;
   }
@@ -358,13 +365,16 @@
       sel('Macro cycle', 'macro_choice', t.macro_choice, [['', 'Not set'], 'Uptrend intact', 'Exhaustion warning', 'Uptrend weak']),
       sel('Process', 'process', t.process, [['', 'Choose'], 'On-process', 'Off-process']),
       sel('Focus (1 to 5)', 'focus', t.focus, [['', 'Choose'], '1', '2', '3', '4', '5']),
-      field('Entry', 'entry', t.entry, { numeric: true }), field('Stop', 'stop', t.stop, { numeric: true }), field('Exit', 'exit', t.exit, { numeric: true }),
+      field('Entry', 'entry', t.entry, { numeric: true }),
+      field('Stop at entry', 'stop', t.stop, { numeric: true, hint: 'sets 1R; leave it when you trail' }),
+      field('Current stop', 'stop_now', t.stop_now, { numeric: true, hint: 'trail here, also into profit' }),
+      field('Exit', 'exit', t.exit, { numeric: true }),
       field('Size (units)', 'qty', t.qty, { numeric: true, hint: 'units of price movement: lots × contract size' }), field('Fees (USD)', 'fees', t.fees, { numeric: true })));
     form.append(field('Setup detail', 'setup', t.setup, { placeholder: 'e.g. sweep of 4,150 and reclaim' }));
     form.append(field('Notes', 'notes', t.notes, { textarea: true, rows: 4 }));
     const calcLine = mk('span', { class: 'muted j-calc' });
-    const live = () => { const d = Object.fromEntries(new FormData(form).entries()); const num = (v) => v === '' ? null : Number(String(v).replace(/[\s,']/g, '')); const c = calcT({ direction: d.direction, entry: num(d.entry), stop: num(d.stop), exit: num(d.exit), qty: num(d.qty), fees: num(d.fees) });
-      calcLine.textContent = [c.risk_usd != null ? `Risk ${fmtN(c.risk_usd, 0)} USD${J.account ? ' (' + (c.risk_usd / J.account * 100).toFixed(1) + '% of the account)' : ''}` : '', c.r != null ? 'Result ' + fmtR(c.r) : '', c.pnl != null ? 'P&L ' + fmtN(c.pnl, 0) + ' USD' : ''].filter(Boolean).join(' · '); };
+    const live = () => { const d = Object.fromEntries(new FormData(form).entries()); const num = (v) => v === '' ? null : Number(String(v).replace(/[\s,']/g, '')); const c = calcT({ direction: d.direction, entry: num(d.entry), stop: num(d.stop), stop_now: num(d.stop_now), exit: num(d.exit), qty: num(d.qty), fees: num(d.fees) });
+      calcLine.textContent = [c.closed ? '' : c.locked_r != null ? `Stop in profit: +${c.locked_r.toFixed(2)}R${c.locked_usd != null ? ' / ' + fmtN(c.locked_usd, 0) + ' USD' : ''} locked` : c.at_be ? 'Stop at break-even' : '', !c.closed && c.risk_usd ? `Risk ${fmtN(c.risk_usd, 0)} USD${J.account ? ' (' + (c.risk_usd / J.account * 100).toFixed(1) + '% of the account)' : ''}` : '', c.r != null ? 'Result ' + fmtR(c.r) : '', c.pnl != null ? 'P&L ' + fmtN(c.pnl, 0) + ' USD' : ''].filter(Boolean).join(' · '); };
     form.addEventListener('input', live); live();
     const save = mk('button', { class: 'primary', type: 'submit', text: isNew ? 'Save trade' : 'Save changes' });
     const del = isNew ? null : mk('button', { class: 'small', type: 'button', text: 'Delete', onclick: async () => { if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Tap again to delete'; return; } try { await api('/api/trades/' + t.id, { method: 'DELETE' }); J.editing = null; banner('Trade deleted.', true); loadJournal(); } catch (e) { banner(e.message); } } });

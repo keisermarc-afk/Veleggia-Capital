@@ -141,5 +141,6 @@ This software applies Marc's own rules to market data. It does not give trade in
 The Track Record Journal moved into the app (Journal tab). One row per trade in `trades`, every save and delete in
 `trades_history`. Results are in R: (exit − entry) × direction ÷ (entry − stop) × direction. Size is in units of price
 movement (lots × contract size), so P&L and risk in USD are size × price difference. Open risk is shown against the
-account size (Journal settings). For BTC, ETH, S&P and Nasdaq trades opened in the last 3 days, the rule state at entry
+account size (Journal settings). Two stops: the stop at entry defines 1R and stays fixed; the current stop is the
+trailed stop and may sit in profit. Open risk uses the current stop; a stop in profit shows the R and USD locked in. For BTC, ETH, S&P and Nasdaq trades opened in the last 3 days, the rule state at entry
 is taken from the hourly rule snapshot and the trade is tagged With rule / Against rule. CSV: `/api/export/trades.csv`.

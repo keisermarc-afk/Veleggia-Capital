@@ -202,7 +202,7 @@ app.put('/api/journal/settings', async c => {
 });
 app.get('/api/export/trades.csv', async c => {
   const { results } = await c.env.DB.prepare('SELECT data FROM trades ORDER BY opened').all<{ data: string }>();
-  const cols = ['id', 'opened', 'closed', 'market', 'asset', 'direction', 'trade_type', 'setup_type', 'setup', 'tier', 'conviction', 'macro_choice', 'process', 'focus', 'entry', 'stop', 'exit', 'qty', 'fees', 'rule_state', 'align', 'notes'];
+  const cols = ['id', 'opened', 'closed', 'market', 'asset', 'direction', 'trade_type', 'setup_type', 'setup', 'tier', 'conviction', 'macro_choice', 'process', 'focus', 'entry', 'stop', 'stop_now', 'exit', 'qty', 'fees', 'rule_state', 'align', 'notes'];
   return csvResponse(toCsv(cols, results.map(r => JSON.parse(r.data))), 'trades.csv');
 });
 

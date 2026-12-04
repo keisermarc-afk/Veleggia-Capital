@@ -14,7 +14,9 @@ export interface Trade {
   market: string; asset: string; direction: 'long' | 'short'; trade_type: 'swing' | 'day';
   setup_type: string; setup: string; tier: '' | 'A' | 'B' | 'C';
   conviction: string; macro_choice: string; process: string; focus: string;
-  entry: number; stop: number | null; exit: number | null; qty: number | null; fees: number | null;
+  // stop = the stop at entry: it defines 1R and is never trailed. stop_now = the current (trailed) stop, which may sit
+  // in profit (below the entry for a short, above it for a long). Empty = still at the entry stop. (4 Dec 2026)
+  entry: number; stop: number | null; stop_now: number | null; exit: number | null; qty: number | null; fees: number | null;
   notes: string;
   rule_state?: string; align?: string; // tagged at entry from the app's rule snapshot (BTC, ETH, S&P, Nasdaq only)
   created?: string; updated?: string;
@@ -49,7 +51,7 @@ export function validateTrade(input: Record<string, unknown>, id: string): { ok:
     tier: (['A', 'B', 'C'].includes(s(input.tier).toUpperCase()) ? s(input.tier).toUpperCase() : '') as Trade['tier'],
     conviction: pick(input.conviction, CONVICTIONS), macro_choice: pick(input.macro_choice, MACRO_CHOICES),
     process: pick(input.process, PROCESSES), focus: /^[1-5]$/.test(s(input.focus)) ? s(input.focus) : '',
-    entry: num('entry', true) ?? 0, stop: num('stop'), exit: num('exit'), qty: num('qty'), fees: num('fees'),
+    entry: num('entry', true) ?? 0, stop: num('stop'), stop_now: num('stop_now'), exit: num('exit'), qty: num('qty'), fees: num('fees'),
     notes: s(input.notes, 3000),
   };
   if (!isDay(t.opened)) errors.push({ field: 'opened', message: 'Pick the date you opened it.' });
@@ -59,20 +61,26 @@ export function validateTrade(input: Record<string, unknown>, id: string): { ok:
   if (t.exit !== null && !t.closed) errors.push({ field: 'closed', message: 'Add the date you closed it.' });
   if (t.closed && t.exit === null) errors.push({ field: 'exit', message: 'Add the exit price.' });
   if (t.stop !== null && t.entry > 0 && (t.entry - t.stop) * (t.direction === 'short' ? -1 : 1) <= 0)
-    errors.push({ field: 'stop', message: `The stop is on the wrong side of the entry for a ${t.direction}.` });
+    errors.push({ field: 'stop', message: `The stop at entry must be ${t.direction === 'short' ? 'above' : 'below'} the entry for a ${t.direction}: it sets 1R. To move the stop into profit, use Current stop.` });
+  if (t.stop_now !== null && t.stop === null) errors.push({ field: 'stop', message: 'Add the stop at entry too, so R can be measured.' });
   return errors.length ? { ok: false, errors } : { ok: true, trade: t };
 }
 
-/** R, % move and P&L in USD (size x price difference, minus fees) for one trade. */
-export function calcTrade(t: Pick<Trade, 'entry' | 'stop' | 'exit' | 'qty' | 'fees' | 'direction'>) {
+/** R (against the stop at entry), % move, P&L in USD (size x price difference, minus fees), and the open risk at the
+ *  current stop: USD still at risk, or, once the stop is in profit, the R and USD locked in. */
+export function calcTrade(t: Pick<Trade, 'entry' | 'stop' | 'exit' | 'qty' | 'fees' | 'direction'> & { stop_now?: number | null }) {
   const dir = t.direction === 'short' ? -1 : 1;
   const closed = t.exit != null;
   const risk = t.stop != null ? (t.entry - t.stop) * dir : null;
   const r = closed && risk && risk > 0 ? ((t.exit! - t.entry) * dir) / risk : null;
   const move = closed && t.entry ? dir * (t.exit! / t.entry - 1) : null;
   const pnl = closed && t.qty != null ? dir * (t.exit! - t.entry) * t.qty - (t.fees || 0) : null;
-  const risk_usd = risk != null && risk > 0 && t.qty != null ? risk * t.qty : null;
-  return { closed, r, move, pnl, risk_usd };
+  const cur = t.stop_now ?? t.stop;
+  const riskNow = cur != null ? (t.entry - cur) * dir : null; // > 0 at risk, < 0 profit locked, 0 break-even
+  const risk_usd = riskNow != null && t.qty != null ? Math.max(0, riskNow) * t.qty : null;
+  const locked_r = riskNow != null && riskNow < 0 && risk && risk > 0 ? -riskNow / risk : null;
+  const locked_usd = riskNow != null && riskNow < 0 && t.qty != null ? -riskNow * t.qty : null;
+  return { closed, r, move, pnl, risk_usd, locked_r, locked_usd };
 }
 
 export interface Stats { n: number; withR: number; win: number | null; avg: number | null; pf: number | null; total: number; dd: number;
