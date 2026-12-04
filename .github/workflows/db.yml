@@ -56,7 +56,7 @@ jobs:
           q range_levels_history "SELECT id, asset, saved_at, saved_by, data FROM range_levels_history ORDER BY id DESC LIMIT 12"
           q weekly_plan "SELECT * FROM weekly_plan ORDER BY pos"
           q weekly_plan_history "SELECT id, week, saved_at, saved_by FROM weekly_plan_history ORDER BY id DESC LIMIT 5"
-          q runs "SELECT * FROM runs ORDER BY id DESC LIMIT 5"
+          q runs "SELECT * FROM runs ORDER BY id DESC LIMIT 30"
           q alerts "SELECT at, key, type, level FROM alerts ORDER BY id DESC LIMIT 15"
           q onchain_status "SELECT * FROM app_kv WHERE k LIKE 'onchain%' OR k = 'btc_last'"
           q onchain_daily "SELECT * FROM onchain_daily ORDER BY day DESC LIMIT 10"
