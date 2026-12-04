@@ -352,6 +352,10 @@
     const sel = (label, name, value, opts) => { const s = mk('select', { name }); opts.forEach(o => { const [v, txt] = Array.isArray(o) ? o : [o, o]; const op = mk('option', { value: v, text: txt }); if ((value ?? '') === v) op.selected = true; s.append(op); }); return mk('label', { class: 'f' }, label, s, mk('span', { class: 'msg' })); };
     const date = (label, name, value) => { const i = mk('input', { type: 'date', name }); i.value = value || ''; return mk('label', { class: 'f' }, label, i, mk('span', { class: 'msg' })); };
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
+    // Break-even: tick it and the trailing stop is the entry price (4 Dec 2026). Untick to trail by hand again.
+    const beInput = mk('input', { type: 'checkbox', name: 'be' });
+    beInput.checked = t.stop_now != null && t.entry != null && t.stop_now === t.entry;
+    const beBox = mk('label', { class: 'f chk' }, beInput, mk('span', { text: 'Stop at entry (break-even)' }));
     form.append(mk('h3', {}, isNew ? 'New trade' : t.asset + ' ' + t.direction, mk('small', { text: isNew ? 'leave exit empty while it is open' : (t.exit == null ? 'open' : 'closed') + (t.align ? ' · ' + t.align : '') })));
     form.append(mk('div', { class: 'jgrid' },
       date('Opened', 'opened', t.opened || today), date('Closed', 'closed', t.closed),
@@ -366,8 +370,9 @@
       sel('Process', 'process', t.process, [['', 'Choose'], 'On-process', 'Off-process']),
       sel('Focus (1 to 5)', 'focus', t.focus, [['', 'Choose'], '1', '2', '3', '4', '5']),
       field('Entry', 'entry', t.entry, { numeric: true }),
-      field('Stop at entry', 'stop', t.stop, { numeric: true, hint: 'sets 1R; leave it when you trail' }),
-      field('Current stop', 'stop_now', t.stop_now, { numeric: true, hint: 'trail here, also into profit' }),
+      field('Stop', 'stop', t.stop, { numeric: true, hint: 'your first stop; sets 1R' }),
+      beBox,
+      field('Trailing stop', 'stop_now', t.stop_now, { numeric: true, hint: 'move it here, also into profit' }),
       field('Exit', 'exit', t.exit, { numeric: true }),
       field('Size (units)', 'qty', t.qty, { numeric: true, hint: 'units of price movement: lots × contract size' }), field('Fees (USD)', 'fees', t.fees, { numeric: true })));
     form.append(field('Setup detail', 'setup', t.setup, { placeholder: 'e.g. sweep of 4,150 and reclaim' }));
@@ -375,13 +380,17 @@
     const calcLine = mk('span', { class: 'muted j-calc' });
     const live = () => { const d = Object.fromEntries(new FormData(form).entries()); const num = (v) => v === '' ? null : Number(String(v).replace(/[\s,']/g, '')); const c = calcT({ direction: d.direction, entry: num(d.entry), stop: num(d.stop), stop_now: num(d.stop_now), exit: num(d.exit), qty: num(d.qty), fees: num(d.fees) });
       calcLine.textContent = [c.closed ? '' : c.locked_r != null ? `Stop in profit: +${c.locked_r.toFixed(2)}R${c.locked_usd != null ? ' / ' + fmtN(c.locked_usd, 0) + ' USD' : ''} locked` : c.at_be ? 'Stop at break-even' : '', !c.closed && c.risk_usd ? `Risk ${fmtN(c.risk_usd, 0)} USD${J.account ? ' (' + (c.risk_usd / J.account * 100).toFixed(1) + '% of the account)' : ''}` : '', c.r != null ? 'Result ' + fmtR(c.r) : '', c.pnl != null ? 'P&L ' + fmtN(c.pnl, 0) + ' USD' : ''].filter(Boolean).join(' · '); };
-    form.addEventListener('input', live); live();
+    const syncBe = () => { const sn = form.elements.stop_now, en = form.elements.entry;
+      if (beInput.checked) { sn.value = en.value; sn.readOnly = true; } else sn.readOnly = false; };
+    beInput.addEventListener('change', () => { if (!beInput.checked) form.elements.stop_now.value = ''; });
+    form.addEventListener('input', () => { syncBe(); live(); }); syncBe(); live();
     const save = mk('button', { class: 'primary', type: 'submit', text: isNew ? 'Save trade' : 'Save changes' });
     const del = isNew ? null : mk('button', { class: 'small', type: 'button', text: 'Delete', onclick: async () => { if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Tap again to delete'; return; } try { await api('/api/trades/' + t.id, { method: 'DELETE' }); J.editing = null; banner('Trade deleted.', true); loadJournal(); } catch (e) { banner(e.message); } } });
     form.append(mk('div', { class: 'card-foot' }, calcLine, del, mk('button', { class: 'ghost', type: 'button', text: 'Cancel', onclick: () => { J.editing = null; renderJournal(); } }), save));
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const body = Object.fromEntries(new FormData(form).entries());
+      if (body.be) body.stop_now = body.entry; delete body.be;
       const id = t.id || ('t-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6));
       save.disabled = true;
       try { await api('/api/trades/' + id, { method: 'PUT', body: JSON.stringify(body) }); J.editing = null; banner(isNew ? 'Trade saved.' : 'Changes saved.', true); await loadJournal(); }
