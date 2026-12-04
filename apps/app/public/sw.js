@@ -1,6 +1,6 @@
 // Service worker: makes the app installable and loads the app shell fast.
 // API calls always go to the network (levels and plans must never be stale).
-const CACHE = 'afk-shell-v12';
+const CACHE = 'afk-shell-v13';
 const SHELL = ['/', '/index.html', '/app.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -12,11 +12,16 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin || url.pathname.startsWith('/api/') || e.request.method !== 'GET') return;
-  // Network first, cache as fallback, so an update is picked up as soon as you are online.
-  e.respondWith(fetch(e.request).then(res => {
+  // Network first, so an update is picked up as soon as you are online; but on a weak connection wait at most 3 s,
+  // then serve the cached copy (the network answer still refreshes the cache for next time). (4 Dec 2026)
+  const net = fetch(e.request).then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
     return res;
-  }).catch(() => caches.match(e.request).then(r => r || caches.match('/index.html'))));
+  });
+  const cached = () => caches.match(e.request).then(r => r || (e.request.mode === 'navigate' ? caches.match('/index.html') : undefined));
+  const slow = new Promise(resolve => setTimeout(resolve, 3000)).then(cached);
+  e.respondWith(Promise.race([net.catch(cached), slow.then(r => r || net)]).then(r => r || net));
+  e.waitUntil(net.catch(() => {}));
 });
 
 // Push alerts from the rule checks.

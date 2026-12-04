@@ -37,7 +37,12 @@
 
   // ---------- server ----------
   async function api(path, opts = {}) {
-    const res = await fetch(path, { credentials: 'same-origin', headers: opts.body ? { 'Content-Type': 'application/json' } : {}, ...opts });
+    // A request that hangs (weak signal) gives up after 15 s with a clear message instead of leaving the screen stuck (4 Dec 2026).
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+    let res;
+    try { res = await fetch(path, { credentials: 'same-origin', headers: opts.body ? { 'Content-Type': 'application/json' } : {}, signal: ctl.signal, ...opts }); }
+    catch (e) { const err = new Error(e.name === 'AbortError' ? 'The app did not answer within 15 seconds. Check your connection and try again.' : 'No connection to the app. If this keeps happening, close and reopen the app (your sign-in may have expired).'); err.errors = []; throw err; }
+    finally { clearTimeout(timer); }
     let data = null; try { data = await res.json(); } catch { /* not JSON */ }
     if (!res.ok) { const err = new Error((data && data.error) || `Request failed (${res.status}).`); err.status = res.status; err.errors = (data && data.errors) || []; throw err; }
     return data;
@@ -490,9 +495,13 @@
   // ---------- BTC value levels (4 Dec 2026) ----------
   const usd = (v) => v == null || !isFinite(v) ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 });
   const shortDay = (d) => d ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' }) : '';
+  // The levels change once a day: keep the last answer for 10 minutes, so switching back to Daily shows them at once
+  // instead of an empty box that fills in and pushes the page down (4 Dec 2026).
+  let vlCache = null;
   async function loadValueLevels(box) {
     let r;
-    try { r = await api('/api/onchain'); } catch (e) { $('#vl-note').textContent = e.message; return; }
+    if (vlCache && Date.now() - vlCache.at < 10 * 60e3) r = vlCache.r;
+    else { try { r = await api('/api/onchain'); vlCache = { at: Date.now(), r }; } catch (e) { $('#vl-note').textContent = e.message; return; } }
     const L = r.latest || {}, live = r.btc_last?.close ?? L.btc_close?.value ?? null;
     const liveWhen = r.btc_last ? 'last hourly close' : L.btc_close ? 'daily close ' + shortDay(L.btc_close.day) : '';
     box.textContent = '';

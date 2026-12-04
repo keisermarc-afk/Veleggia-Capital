@@ -118,7 +118,8 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .plan-actions { margin-left: auto; display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
 .sec { margin-top: 1.5rem; }
 /* BTC value levels (4 Dec 2026) */
-.vl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: .55rem; }
+.vl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: .55rem; min-height: 5.6rem; }
+@media (max-width: 40rem) { .vl { grid-template-columns: repeat(2, 1fr); min-height: 11.6rem; } }
 .vl-t { background: var(--slate); border: 1px solid var(--line); border-radius: var(--r-md); padding: .65rem .75rem; display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
 .vl-t b { font: 600 1.15rem/1.25 var(--mono); }
 .vl-t .ok, .vl-t .bad { font-size: .8rem; font-family: var(--mono); }
