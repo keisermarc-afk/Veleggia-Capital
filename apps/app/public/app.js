@@ -241,11 +241,12 @@
 
 
   // ---------- macro ranges (6 Dec 2026) ----------
-  const MACRO = { rows: [], prices: {}, editing: null };
+  const MACRO = { rows: [], prices: {}, editing: null, ethbtc: null };
   const TF_NAME = { '1M': 'monthly', '1W': 'weekly', '3D': '3-day', '1D': 'daily' };
-  const mpx = (v) => Number(v).toLocaleString('en-US', { maximumFractionDigits: Number(v) >= 10000 ? 0 : 2 });
+  const mpx = (v) => Number(v).toLocaleString('en-US', { maximumFractionDigits: Number(v) >= 10000 ? 0 : Number(v) >= 1 ? 2 : 5, minimumFractionDigits: Number(v) < 1 ? 4 : 0 });
+  async function loadMacroData() { try { const r = await api('/api/macro'); MACRO.rows = r.rows; MACRO.prices = r.prices; MACRO.ethbtc = r.ethbtc; } catch { /* the Levels tab shows the error */ } }
   async function loadMacro() {
-    try { const r = await api('/api/macro'); MACRO.rows = r.rows; MACRO.prices = r.prices; } catch (e) { banner(e.message); return; }
+    try { const r = await api('/api/macro'); MACRO.rows = r.rows; MACRO.prices = r.prices; MACRO.ethbtc = r.ethbtc; } catch (e) { banner(e.message); return; }
     renderMacro();
   }
   function macroLadderJs(r) {
@@ -263,7 +264,8 @@
       const pct = price != null ? (price - lo) / (hi - lo) : null;
       const where = price == null ? '' : price > hi ? 'above the range' : price < lo ? 'below the range' : price >= mid ? 'upper half' : 'lower half';
       const card = mk('div', { class: 'card macro' });
-      card.append(mk('h3', {}, r.asset + ' macro range', mk('small', { text: `${TF_NAME[r.timeframe] || r.timeframe} · set ${fmtDate(r.set_on)}` })));
+      card.append(mk('h3', {}, (r.asset === 'ETHBTC' ? 'ETH/BTC' : r.asset) + ' macro range', mk('small', { text: `${TF_NAME[r.timeframe] || r.timeframe} · set ${fmtDate(r.set_on)}` })));
+      if (r.asset === 'ETHBTC' && MACRO.ethbtc) card.append(tiltBox(MACRO.ethbtc));
       if (price != null) {
         const bar = mk('div', { class: 'mbar', role: 'img', 'aria-label': `${r.asset} at ${Math.round(pct * 100)}% of the macro range` });
         if (r.mid) bar.append(mk('span', { class: 'mbar-mid', style: `left:${((mid - lo) / (hi - lo)) * 100}%` }));
@@ -291,13 +293,23 @@
     box.append(mk('div', { class: 'sec-head' }, mk('h2', { text: 'Macro ranges' }), mk('span', { class: 'muted', text: 'context only, no alerts' }),
       mk('button', { class: 'small', type: 'button', text: 'Add', onclick: () => { MACRO.editing = '__new'; renderMacro(); } })), cards);
   }
+  // ETH/BTC directional guide (6 Dec 2026): the tilt from the last monthly close, the live ratio against the two levels.
+  function tiltBox(eb) {
+    const now = eb.ratio_now, L = eb.levels;
+    const cls = eb.tilt === 'BTC' ? 'btc' : eb.tilt === 'ETH' ? 'eth' : 'mild';
+    const how = eb.tilt === 'BTC' ? 'Prefer BTC longs and ETH shorts.' : eb.tilt === 'ETH' ? 'Prefer ETH longs and BTC shorts.' : 'When BTC and ETH both give a long, take ETH. Not a reason to trade on its own.';
+    const live = now == null ? '' : now > L.up ? `Ratio is above ${L.up} now: a monthly close above it turns this to Favour ETH.` : now < L.down ? `Ratio is below ${L.down} now: a monthly close below it turns this to Favour BTC.` : `Ratio ${mpx(now)}: ${((L.up / now - 1) * 100).toFixed(1)}% to ${L.up}, ${((1 - L.down / now) * 100).toFixed(1)}% above ${L.down}.`;
+    return mk('div', { class: 'tilt ' + cls }, mk('b', { text: eb.label }),
+      mk('span', { text: `${how} From the ${new Date(eb.month + '-15T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })} monthly close (${mpx(eb.monthly_close)}). ${live}` }),
+      mk('span', { class: 'muted', text: 'Untested guide: your BTC and ETH journal trades are tagged with it, so the edge table can show whether it pays.' }));
+  }
   function macroForm(r) {
     const isNew = !r.asset;
     const form = mk('form', { class: 'card', novalidate: '' });
     const sel = (label, name, value, opts) => { const s = mk('select', { name }); opts.forEach(([v, t]) => { const o = mk('option', { value: v, text: t }); if (v === value) o.selected = true; s.append(o); }); return mk('label', { class: 'f' }, label, s, mk('span', { class: 'msg' })); };
-    form.append(mk('h3', { text: isNew ? 'New macro range' : r.asset + ' macro range' }));
+    form.append(mk('h3', { text: isNew ? 'New macro range' : (r.asset === 'ETHBTC' ? 'ETH/BTC' : r.asset) + ' macro range' }));
     form.append(mk('div', { class: 'row3' },
-      isNew ? sel('Asset', 'asset', 'BTC', [['BTC', 'BTC'], ['ETH', 'ETH'], ['SPX', 'S&P (ES)'], ['NDX', 'Nasdaq (NQ)'], ['INJ', 'INJ']]) : null,
+      isNew ? sel('Asset', 'asset', 'BTC', [['BTC', 'BTC'], ['ETH', 'ETH'], ['ETHBTC', 'ETH/BTC'], ['SPX', 'S&P (ES)'], ['NDX', 'Nasdaq (NQ)'], ['INJ', 'INJ']]) : null,
       sel('Chart', 'timeframe', r.timeframe, [['1M', 'Monthly'], ['1W', 'Weekly'], ['3D', '3-day'], ['1D', 'Daily']]),
       field('Range high', 'range_high', r.range_high, { numeric: true }), field('Mid', 'mid', r.mid, { numeric: true }), field('Range low', 'range_low', r.range_low, { numeric: true })));
     form.append(field('Other levels', 'levels', (r.levels || '').split(';').join('; '), { hint: 'separate with ;' }));
@@ -452,7 +464,7 @@
     sec('Closed', 'newest first', J.rows.filter(t => t.exit != null).sort((a, b) => (b.closed || '').localeCompare(a.closed || '')));
 
     // Where is the edge?
-    const groups = [['setup_type', 'Setup type'], ['tier', 'Tier'], ['conviction', 'Conviction'], ['process', 'Process'], ['align', 'With or against rule'], ['asset', 'Asset'], ['direction', 'Direction']];
+    const groups = [['setup_type', 'Setup type'], ['tier', 'Tier'], ['conviction', 'Conviction'], ['process', 'Process'], ['align', 'With or against rule'], ['tilt_fit', 'ETH/BTC tilt'], ['asset', 'Asset'], ['direction', 'Direction']];
     const bar = mk('div', { class: 'seg', role: 'group', 'aria-label': 'Group by' });
     groups.forEach(([k, l]) => bar.append(mk('button', { type: 'button', 'aria-pressed': String(J.group === k), text: l, onclick: () => { J.group = k; renderJournal(); } })));
     const by = new Map(); J.rows.filter(t => t.exit != null).forEach(t => { const g = String(t[J.group] || '') || '(none)'; by.set(g, [...(by.get(g) || []), t]); });
@@ -587,6 +599,9 @@
       const ids = DAILY.filter(g => g.saved && (!g.weekend || wd === 0 || wd === 6)).flatMap(g => g.items.map(i => i[0]));
       $('#daily-progress').textContent = `${ids.filter(i => done.has(i)).length} of ${ids.length} done today`;
     };
+    // ETH/BTC tilt on top (6 Dec 2026): which of the two to prefer today.
+    const tiltSlot = mk('div', { id: 'daily-tilt' }); box.append(tiltSlot);
+    (MACRO.ethbtc ? Promise.resolve() : loadMacroData()).then(() => { if (MACRO.ethbtc) tiltSlot.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'ETH or BTC?' }), mk('span', { class: 'muted', text: 'ETH/BTC tilt' })), tiltBox(MACRO.ethbtc))); });
     // BTC value levels on top (4 Dec 2026): realized price, LTH cost basis, balanced price.
     const vl = mk('div', { class: 'vl' });
     box.append(mk('div', { class: 'sec', id: 'value-levels' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'BTC value levels' }), mk('span', { class: 'muted', id: 'vl-note', text: 'Loading…' })), vl));

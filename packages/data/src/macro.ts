@@ -1,14 +1,15 @@
 // Macro ranges (6 Dec 2026): high-timeframe ranges kept for macro context, apart from the active trading ranges.
-import { ASSETS, normNumber, type Asset, type FieldError } from './levels';
+import { ASSETS, normNumber, type FieldError } from './levels';
 
 export const MACRO_TFS = ['1M', '1W', '3D', '1D'] as const;
+export const MACRO_ASSETS = [...ASSETS, 'ETHBTC'] as const; // ETHBTC: the ratio, for the ETH/BTC tilt (6 Dec 2026)
 export interface MacroRow { asset: string; timeframe: string; range_high: string; mid: string; range_low: string; levels: string; note: string; set_on: string }
 
 export function validateMacro(input: Record<string, unknown>, today: string, previous?: MacroRow | null):
   { ok: true; row: MacroRow } | { ok: false; errors: FieldError[] } {
   const errors: FieldError[] = [];
   const asset = String(input.asset ?? '').trim().toUpperCase();
-  if (!ASSETS.includes(asset as Asset)) errors.push({ field: 'asset', message: 'Unknown asset.' });
+  if (!(MACRO_ASSETS as readonly string[]).includes(asset)) errors.push({ field: 'asset', message: 'Unknown asset.' });
   const tf = String(input.timeframe ?? '1M').trim().toUpperCase();
   if (!(MACRO_TFS as readonly string[]).includes(tf)) errors.push({ field: 'timeframe', message: 'Timeframe must be 1M, 1W, 3D or 1D.' });
   const num = (f: string, label: string, required: boolean) => {

@@ -18,7 +18,7 @@ export interface Trade {
   // in profit (below the entry for a short, above it for a long). Empty = still at the entry stop. (4 Dec 2026)
   entry: number; stop: number | null; stop_now: number | null; exit: number | null; qty: number | null; fees: number | null;
   notes: string;
-  rule_state?: string; align?: string; // tagged at entry from the app's rule snapshot (BTC, ETH, S&P, Nasdaq only)
+  rule_state?: string; align?: string; tilt?: string; tilt_fit?: string; // tilt: ETH/BTC tilt at entry (6 Dec 2026) // tagged at entry from the app's rule snapshot (BTC, ETH, S&P, Nasdaq only)
   created?: string; updated?: string;
 }
 

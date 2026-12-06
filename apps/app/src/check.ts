@@ -1,7 +1,7 @@
 // The scheduled rule check: fetch FMP data, run the alert engine on Marc's levels, store the
 // alerts and the new state, and push the alerts to his phone.
 import { runEngine, type AlertState, type Alert } from '../../../packages/alerts/src';
-import { PREP_ASSETS, weeklyEmas, monthlyOpen, checkTrendline, type LevelRow, type PlanRow, type Trendline } from '../../../packages/data/src';
+import { PREP_ASSETS, weeklyEmas, monthlyOpen, checkTrendline, ratioSeries, lastMonthlyClose, ethBtcTilt, TILT_LEVELS, TILT_LABEL, type LevelRow, type PlanRow, type Trendline } from '../../../packages/data/src';
 import { fetchMarketData, fetchCalendar, FmpError } from './fmp';
 import { getVapid, sendToAll, type Note } from './push';
 import type { Env } from './env';
@@ -80,7 +80,15 @@ export async function runCheck(env: Env, now: Date, opts: { send: boolean; origi
       const b = (bars || []).slice().sort((x, y) => x.date < y.date ? 1 : -1)[0];
       if (b && Number.isFinite(Number(b.close))) last[a] = { date_ny: b.date, close: Number(b.close) };
     }
+    if (last.ETH && last.BTC) last.ETHBTC = { date_ny: last.ETH.date_ny, close: last.ETH.close / last.BTC.close };
     if (Object.keys(last).length) await kvSet(db, 'last_prices', { at: now.toISOString(), prices: last });
+    // ETH/BTC tilt (6 Dec 2026): from the last completed monthly close of the ratio.
+    const rs = ratioSeries(m['btc_daily'] || [], m['eth_daily'] || [], now), mc = lastMonthlyClose(rs, now);
+    if (mc) {
+      const tilt = ethBtcTilt(mc.close);
+      await kvSet(db, 'ethbtc', { at: now.toISOString(), month: mc.month, monthly_close: mc.close, last_daily: rs[rs.length - 1] || null,
+        ratio_now: last.ETHBTC?.close ?? null, tilt, label: TILT_LABEL[tilt], levels: TILT_LEVELS });
+    }
     // High-impact US calendar for the prep sheet, refreshed every 6 hours; a failure is only noted.
     const cal = await kvGet<{ at: string }>(db, 'calendar');
     if (!cal || now.getTime() - Date.parse(cal.at) > 6 * 36e5) {

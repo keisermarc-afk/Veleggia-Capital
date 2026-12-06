@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import {
   validateLevel, validatePlan, sortLevels, toCsv, LEVEL_COLUMNS, PLAN_COLUMNS, ASSETS,
-  validatePrep, buildAuto, suggestTier, PREP_ASSETS, validateTrade, ruleMarket, type Trade, validateMacro, type MacroRow, validateTrendline,
+  validatePrep, buildAuto, suggestTier, PREP_ASSETS, validateTrade, ruleMarket, type Trade, validateMacro, type MacroRow, validateTrendline, tiltFit, TILT_LABEL, type Tilt,
   type LevelRow, type PlanRow, type PrepData, type PrepAsset,
 } from '../../../packages/data/src';
 import { requireAccess, sameOrigin } from './auth';
@@ -146,8 +146,9 @@ app.put('/api/prep/:asset', async c => {
 app.get('/api/macro', async c => {
   const { results } = await c.env.DB.prepare('SELECT * FROM macro_ranges ORDER BY asset').all<MacroRow & { updated_at: string; updated_by: string }>();
   const last = await kvGet<{ at: string; prices: Record<string, { date_ny: string; close: number }> }>(c.env.DB, 'last_prices');
-  const order = ['BTC', 'ETH', 'SPX', 'NDX', 'INJ'];
-  return c.json({ rows: results.sort((a, b) => order.indexOf(a.asset) - order.indexOf(b.asset)), prices: last?.prices || {}, prices_at: last?.at || null });
+  const order = ['BTC', 'ETH', 'ETHBTC', 'SPX', 'NDX', 'INJ'];
+  const ethbtc = await kvGet(c.env.DB, 'ethbtc');
+  return c.json({ rows: results.sort((a, b) => order.indexOf(a.asset) - order.indexOf(b.asset)), prices: last?.prices || {}, prices_at: last?.at || null, ethbtc });
 });
 app.put('/api/macro/:asset', async c => {
   const asset = c.req.param('asset').toUpperCase();
@@ -206,7 +207,7 @@ app.put('/api/trades/:id', async c => {
   // Rule tag at entry (BTC, ETH, S&P, Nasdaq): the app's rule state from the hourly check, only for a trade opened
   // in the last 3 days (an older one would get today's state, which is not the state at entry).
   const changed = !prev || prev.opened !== t.opened || prev.asset !== t.asset || prev.direction !== t.direction;
-  if (!changed) { t.rule_state = prev!.rule_state; t.align = prev!.align; }
+  if (!changed) { t.rule_state = prev!.rule_state; t.align = prev!.align; t.tilt = prev!.tilt; t.tilt_fit = prev!.tilt_fit; }
   else {
     const m = ruleMarket(t.asset);
     const fresh = Date.parse(t.opened + 'T00:00:00Z') >= Date.now() - 3 * 864e5;
@@ -219,6 +220,11 @@ app.put('/api/trades/:id', async c => {
       const good = st === 'Bullish' || st === 'Healthy', bad = st === 'Bearish' || st === 'Below EMA200', lg = t.direction === 'long';
       t.rule_state = st;
       t.align = !st ? 'Not tagged' : (lg && good) || (!lg && bad) ? 'With rule' : (lg && bad) || (!lg && good) ? 'Against rule' : 'No clear signal';
+      // ETH/BTC tilt at entry (6 Dec 2026), BTC and ETH only.
+      if (m === 'BTC' || m === 'ETH') {
+        const eb = await kvGet<{ tilt: Tilt }>(db, 'ethbtc');
+        t.tilt = eb ? TILT_LABEL[eb.tilt] : ''; t.tilt_fit = eb ? tiltFit(m, t.direction, eb.tilt) : '';
+      }
     }
   }
   const json = JSON.stringify(t);
@@ -248,7 +254,7 @@ app.put('/api/journal/settings', async c => {
 });
 app.get('/api/export/trades.csv', async c => {
   const { results } = await c.env.DB.prepare('SELECT data FROM trades ORDER BY opened').all<{ data: string }>();
-  const cols = ['id', 'opened', 'closed', 'market', 'asset', 'direction', 'trade_type', 'setup_type', 'setup', 'tier', 'conviction', 'macro_choice', 'process', 'focus', 'entry', 'stop', 'stop_now', 'exit', 'qty', 'fees', 'rule_state', 'align', 'notes'];
+  const cols = ['id', 'opened', 'closed', 'market', 'asset', 'direction', 'trade_type', 'setup_type', 'setup', 'tier', 'conviction', 'macro_choice', 'process', 'focus', 'entry', 'stop', 'stop_now', 'exit', 'qty', 'fees', 'rule_state', 'align', 'tilt', 'tilt_fit', 'notes'];
   return csvResponse(toCsv(cols, results.map(r => JSON.parse(r.data))), 'trades.csv');
 });
 
