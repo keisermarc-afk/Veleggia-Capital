@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import {
   validateLevel, validatePlan, sortLevels, toCsv, LEVEL_COLUMNS, PLAN_COLUMNS, ASSETS,
-  validatePrep, buildAuto, suggestTier, PREP_ASSETS, validateTrade, ruleMarket, type Trade, validateMacro, type MacroRow,
+  validatePrep, buildAuto, suggestTier, PREP_ASSETS, validateTrade, ruleMarket, type Trade, validateMacro, type MacroRow, validateTrendline,
   type LevelRow, type PlanRow, type PrepData, type PrepAsset,
 } from '../../../packages/data/src';
 import { requireAccess, sameOrigin } from './auth';
@@ -164,6 +164,26 @@ app.put('/api/macro/:asset', async c => {
     c.env.DB.prepare('INSERT INTO macro_ranges_history (asset, data, saved_at, saved_by) VALUES (?, ?, ?, ?)').bind(r.asset, JSON.stringify(r), at, by),
   ]);
   return c.json({ row: { ...r, updated_at: at, updated_by: by } });
+});
+
+// ---------- Trendline alerts (6 Dec 2026) ----------
+app.get('/api/trendlines', async c => {
+  const { results } = await c.env.DB.prepare("SELECT * FROM trendlines ORDER BY status DESC, id DESC").all();
+  return c.json({ rows: results });
+});
+app.post('/api/trendlines', async c => {
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  if (!body) return c.json({ error: 'Send the trendline as JSON.' }, 400);
+  const v = validateTrendline(body);
+  if (!v.ok) return c.json({ error: 'Some fields need fixing.', errors: v.errors }, 422);
+  const l = v.line, at = nowIso();
+  const r = await c.env.DB.prepare(`INSERT INTO trendlines (asset, label, p1_date, p1, p2_date, p2, direction, note, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`).bind(l.asset, l.label, l.p1_date, l.p1, l.p2_date, l.p2, l.direction, l.note, at, at).first();
+  return c.json({ row: r });
+});
+app.delete('/api/trendlines/:id', async c => {
+  await c.env.DB.prepare('DELETE FROM trendlines WHERE id = ?').bind(Number(c.req.param('id'))).run();
+  return c.json({ ok: true });
 });
 
 // ---------- Trade journal (3 Dec 2026) ----------

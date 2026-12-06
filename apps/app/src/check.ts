@@ -1,7 +1,7 @@
 // The scheduled rule check: fetch FMP data, run the alert engine on Marc's levels, store the
 // alerts and the new state, and push the alerts to his phone.
 import { runEngine, type AlertState, type Alert } from '../../../packages/alerts/src';
-import { PREP_ASSETS, weeklyEmas, monthlyOpen, type LevelRow, type PlanRow } from '../../../packages/data/src';
+import { PREP_ASSETS, weeklyEmas, monthlyOpen, checkTrendline, type LevelRow, type PlanRow, type Trendline } from '../../../packages/data/src';
 import { fetchMarketData, fetchCalendar, FmpError } from './fmp';
 import { getVapid, sendToAll, type Note } from './push';
 import type { Env } from './env';
@@ -34,8 +34,28 @@ export async function runCheck(env: Env, now: Date, opts: { send: boolean; origi
     const extraFor = levels.filter(l => l.asset === 'INJ').map(l => l.asset);
     const market = await fetchMarketData(env.FMP_API_KEY || '', now, hourlyFor, env.DEV_FMP_BASE_URL || undefined, extraFor);
     const prev = await kvGet<AlertState>(db, 'alert_state');
-    const { alerts, state, rules } = runEngine(prev, { ...market, range_levels: levels, weekly_plan: plan } as never, now);
+    const { alerts: ruleAlerts, state, rules } = runEngine(prev, { ...market, range_levels: levels, weekly_plan: plan } as never, now);
     const at = zurich(now);
+    // Trendline alerts (6 Dec 2026): first completed daily close through a line, once.
+    const alerts: Alert[] = [...ruleAlerts];
+    const { results: lines } = await db.prepare("SELECT * FROM trendlines WHERE status = 'watching'").all<Trendline & { id: number }>();
+    if (lines.length) {
+      const mm = market as unknown as Record<string, { date: string; close: number }[]> & { ohlc_extra?: Record<string, { date: string; close: number }[]> };
+      const barsFor: Record<string, { date: string; close: number }[]> = { BTC: mm.ohlc_btc || [], ETH: mm.ohlc_eth || [], SPX: mm.ohlc_es || [], INJ: mm.ohlc_extra?.INJ || [] };
+      const today = now.toISOString().slice(0, 10);
+      for (const l of lines) {
+        const r = checkTrendline(l, barsFor[l.asset] || [], today);
+        if (r.broken) {
+          const up = l.direction === 'break_up';
+          alerts.push({ key: `${l.asset}|trend|${l.id}|${l.direction}|${r.broken.day}`, asset: l.asset, type: 'Trendline', level: up ? 'good' : 'warn',
+            message: `${l.label || 'Trendline'}: daily close ${r.broken.close} ${up ? 'above' : 'below'} the line (${r.broken.line.toFixed(r.broken.line < 100 ? 3 : 0)}) on ${r.broken.day}.${up ? ' Breakout: wait for your entry (retest or 4H trigger).' : ''}` });
+          await db.prepare("UPDATE trendlines SET status = 'broken', broken_on = ?, broken_close = ?, last_checked = ?, updated_at = ? WHERE id = ?")
+            .bind(r.broken.day, String(r.broken.close), r.lastChecked, now.toISOString(), l.id).run();
+        } else if (r.lastChecked !== (l.last_checked || '')) {
+          await db.prepare('UPDATE trendlines SET last_checked = ? WHERE id = ?').bind(r.lastChecked, l.id).run();
+        }
+      }
+    }
     if (alerts.length) {
       await db.batch(alerts.map(a => db.prepare('INSERT OR IGNORE INTO alerts (at, key, asset, type, level, message) VALUES (?, ?, ?, ?, ?, ?)').bind(at, a.key, a.asset, a.type, a.level, a.message)));
     }

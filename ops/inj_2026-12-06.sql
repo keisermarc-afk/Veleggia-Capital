@@ -1,0 +1,8 @@
+-- 6 Dec 2026: INJ weekly ranges from Marc's chart, and his weekly downtrend line as a trendline alert
+-- (9.415 on 21 Oct through the lower highs of 11 and 13 Nov: about -0.0458 a day; about 7.31 on 6 Dec).
+UPDATE range_levels SET range_high = '7.369', mid = '5.706', range_low = '4.043', set_on = '2026-12-06', note = 'Weekly ranges (Marc, 6 Dec): 4.043-7.369, mid 5.706; above 7.369-9,415, mid 8.371. Plan: wait for a break of the weekly downtrend line from the 9.415 high (trendline alert set), then step in long. Rising support line from the lows near 4.9.',
+  watch_levels = '9.415;8.371', long_trigger_4h = '', trigger_tf = '', updated_at = '2026-12-06T17:10:00.000Z', updated_by = 'Claude (Marc''s INJ weekly chart 6 Dec)' WHERE asset = 'INJ';
+INSERT INTO range_levels_history (asset, data, saved_at, saved_by) VALUES ('INJ', '{"asset": "INJ", "range_high": "7.369", "mid": "5.706", "range_low": "4.043", "set_on": "2026-12-06", "note": "Weekly ranges (Marc, 6 Dec): 4.043-7.369, mid 5.706; above 7.369-9,415, mid 8.371. Plan: wait for a break of the weekly downtrend line from the 9.415 high (trendline alert set), then step in long. Rising support line from the lows near 4.9.", "proxy_ratio": "", "watch_levels": "9.415;8.371", "long_trigger_4h": "", "trigger_tf": ""}', '2026-12-06T17:10:00.000Z', 'Claude (Marc''s INJ weekly chart 6 Dec)');
+INSERT INTO trendlines (asset, label, p1_date, p1, p2_date, p2, direction, last_checked, note, created_at, updated_at)
+  VALUES ('INJ', 'Weekly downtrend from the 9.415 high', '2026-10-21', '9.415', '2026-11-11', '8.4532', 'break_up', '2026-12-05',
+  'Marc: wait for the break, then step in long. Line drawn through the 21 Oct high and the 11/13 Nov lower highs.', '2026-12-06T17:10:00.000Z', '2026-12-06T17:10:00.000Z');

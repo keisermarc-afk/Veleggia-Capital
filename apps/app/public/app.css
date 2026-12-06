@@ -270,3 +270,8 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .lrow.here { background: rgba(91,155,255,.12); }
 .lrow.here span { color: var(--focus) !important; font-weight: 600; }
 .mnote { font-size: .84rem; color: var(--muted); margin: .7rem 0 0; line-height: 1.45; }
+#trendlines { margin-bottom: 1.6rem; }
+#trendlines .sec-head .small { margin-left: auto; }
+#trendlines .trow { cursor: default; }
+#trendlines .tr-mid .small { align-self: flex-start; margin-top: .3rem; }
+#trendlines form { margin-top: .8rem; }

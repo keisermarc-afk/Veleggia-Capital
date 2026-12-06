@@ -62,7 +62,7 @@
     if (tab === 'alerts') loadAlerts();
     if (tab === 'daily') loadDaily();
     if (tab === 'journal') loadJournal();
-    if (tab === 'levels') loadMacro();
+    if (tab === 'levels') { loadMacro().then(loadTrendlines); }
     if (tab === 'prep') { if (plan.rows.length || prepLoaded) loadPrep(); else loadPlan().then(loadPrep); }
   }
   tabs.forEach(b => b.addEventListener('click', () => show(b.dataset.tab)));
@@ -310,6 +310,61 @@
       const asset = isNew ? body.asset : r.asset;
       save.disabled = true;
       try { await api('/api/macro/' + asset, { method: 'PUT', body: JSON.stringify(body) }); MACRO.editing = null; banner('Macro range saved.', true); await loadMacro(); }
+      catch (e) { showErrors(form, e.errors); banner(e.message); }
+      finally { save.disabled = false; }
+    });
+    return form;
+  }
+
+  // ---------- trendline alerts (6 Dec 2026) ----------
+  const TL = { rows: [], adding: false };
+  const lineAt = (l, ms) => { const t1 = Date.parse(l.p1_date + 'T00:00:00Z'), t2 = Date.parse(l.p2_date + 'T00:00:00Z'); return +l.p1 + (+l.p2 - +l.p1) * (ms - t1) / (t2 - t1); };
+  const tlFmt = (v) => Number(v).toLocaleString('en-US', { maximumFractionDigits: v < 100 ? 3 : 0 });
+  async function loadTrendlines() {
+    try { TL.rows = (await api('/api/trendlines')).rows; } catch (e) { banner(e.message); return; }
+    renderTrendlines();
+  }
+  function renderTrendlines() {
+    const box = $('#trendlines'); box.textContent = '';
+    box.append(mk('div', { class: 'sec-head' }, mk('h2', { text: 'Trendline alerts' }), mk('span', { class: 'muted', text: 'alert once on the first daily close through the line' }),
+      mk('button', { class: 'small', type: 'button', text: 'Add', onclick: () => { TL.adding = true; renderTrendlines(); } })));
+    const list = mk('div', { class: 'tl' });
+    for (const l of TL.rows) {
+      const now = lineAt(l, Date.now()), slope = (+l.p2 - +l.p1) / ((Date.parse(l.p2_date) - Date.parse(l.p1_date)) / 864e5);
+      const price = MACRO.prices[l.asset]?.close ?? null;
+      const gap = price != null ? (now / price - 1) * 100 : null;
+      const broken = l.status === 'broken';
+      const right = broken ? mk('div', { class: 'tr-res' }, mk('b', { class: l.direction === 'break_up' ? 'ok' : 'bad', text: 'Broken' }), mk('span', { class: 'muted', text: `${fmtDate(l.broken_on)} · close ${tlFmt(+l.broken_close)}` }))
+        : mk('div', { class: 'tr-res' }, mk('b', { text: tlFmt(now) }), mk('span', { class: 'muted', text: 'line today' + (gap != null ? ` · ${gap > 0 ? '+' : ''}${gap.toFixed(1)}% from price` : '') }));
+      const del = mk('button', { class: 'small', type: 'button', text: 'Delete', onclick: async (ev) => { ev.stopPropagation(); if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Tap again'; return; } try { await api('/api/trendlines/' + l.id, { method: 'DELETE' }); loadTrendlines(); } catch (e) { banner(e.message); } } });
+      list.append(mk('div', { class: 'trow' },
+        mk('div', { class: 'tr-id' }, mk('span', { class: 'tr-asset', text: l.asset }), mk('span', { class: 'pill ' + (l.direction === 'break_up' ? 'long' : 'short'), text: l.direction === 'break_up' ? 'BREAK UP' : 'BREAK DOWN' })),
+        mk('div', { class: 'tr-mid' }, mk('span', { text: l.label || 'Trendline' }),
+          mk('span', { class: 'muted', text: `${tlFmt(+l.p1)} on ${fmtDate(l.p1_date)} → ${tlFmt(+l.p2)} on ${fmtDate(l.p2_date)} · ${slope > 0 ? '+' : ''}${tlFmt(slope)} a day` }),
+          l.note ? mk('span', { class: 'muted', text: l.note }) : null, del),
+        right));
+    }
+    if (!TL.rows.length) list.append(mk('div', { class: 'tl-empty', text: 'No trendlines yet. Add one with two points from your chart.' }));
+    box.append(list);
+    if (TL.adding) box.append(trendForm());
+  }
+  function trendForm() {
+    const form = mk('form', { class: 'card', novalidate: '' });
+    const sel = (label, name, opts) => { const s = mk('select', { name }); opts.forEach(([v, t]) => s.append(mk('option', { value: v, text: t }))); return mk('label', { class: 'f' }, label, s, mk('span', { class: 'msg' })); };
+    const date = (label, name) => mk('label', { class: 'f' }, label, mk('input', { type: 'date', name }), mk('span', { class: 'msg' }));
+    form.append(mk('h3', { text: 'New trendline alert' }));
+    form.append(mk('div', { class: 'jgrid' },
+      sel('Asset', 'asset', [['BTC', 'BTC'], ['ETH', 'ETH'], ['INJ', 'INJ'], ['SPX', 'S&P (ES)']]),
+      sel('Alert when', 'direction', [['break_up', 'Daily close above (falling line)'], ['break_down', 'Daily close below (rising line)']]),
+      date('Point 1 date', 'p1_date'), field('Point 1 price', 'p1', '', { numeric: true }),
+      date('Point 2 date', 'p2_date'), field('Point 2 price', 'p2', '', { numeric: true })));
+    form.append(field('Name', 'label', '', { placeholder: 'e.g. weekly downtrend from the October high' }));
+    form.append(field('Note', 'note', ''));
+    const save = mk('button', { class: 'primary', type: 'submit', text: 'Save trendline' });
+    form.append(mk('div', { class: 'card-foot' }, mk('span', { class: 'muted', text: 'Use two highs for a falling line, two lows for a rising line.' }), mk('button', { class: 'ghost', type: 'button', text: 'Cancel', onclick: () => { TL.adding = false; renderTrendlines(); } }), save));
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault(); save.disabled = true;
+      try { await api('/api/trendlines', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form).entries())) }); TL.adding = false; banner('Trendline saved.', true); loadTrendlines(); }
       catch (e) { showErrors(form, e.errors); banner(e.message); }
       finally { save.disabled = false; }
     });
@@ -819,7 +874,7 @@
 
   // ---------- start ----------
   api('/api/me').then(m => { $('#who').textContent = `Signed in as ${m.email} · not investment advice`; }).catch(e => banner(e.message));
-  loadLevels(); loadPlan(); loadMacro();
+  loadLevels(); loadPlan(); loadMacro().then(loadTrendlines);
   let start = new URLSearchParams(location.search).get('tab') || 'daily';
   if (!new URLSearchParams(location.search).get('tab')) { try { start = localStorage.getItem('afk.tab') || 'daily'; } catch { /* ignore */ } }
   show(['levels', 'plan', 'daily', 'prep', 'alerts', 'journal', 'history'].includes(start) ? start : 'daily');
