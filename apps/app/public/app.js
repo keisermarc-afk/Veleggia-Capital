@@ -587,6 +587,43 @@
   let tradeTicks = new Set();
   const zurichDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
 
+  // Week for the Daily prep block: Monday to Friday this week; at the weekend the coming week if it is prepped already.
+  let dpCache = null;
+  async function loadDailyPrep() {
+    if (dpCache && Date.now() - dpCache.at < 5 * 60e3) return dpCache.r;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
+    const wd = new Date(today + 'T00:00:00Z').getUTCDay(), thisMon = mondayOf(today);
+    const has = (r) => r && r.markets.some(m => m.data && m.data.setups && m.data.setups.length);
+    try {
+      if (!MACRO.rows.length) await loadMacroData();
+      let r = null;
+      if (wd === 0 || wd === 6) { r = await api('/api/prep?week=' + addDays(thisMon, 7)); if (!has(r)) r = null; }
+      if (!r) r = await api('/api/prep?week=' + thisMon);
+      dpCache = { at: Date.now(), r };
+      return r;
+    } catch { return null; }
+  }
+  function dailyPrepBlock(r) {
+    const list = mk('div', { class: 'tl' });
+    let n = 0;
+    for (const m of r.markets) {
+      const price = MACRO.prices[m.asset]?.close ?? null;
+      (m.data?.setups || []).forEach((s, i) => {
+        n++;
+        const dist = price != null ? (s.level / price - 1) * 100 : null;
+        const sug = m.suggestions?.[i]?.tier || s.suggested || '';
+        list.append(mk('div', { class: 'trow' },
+          mk('div', { class: 'tr-id' }, mk('span', { class: 'tr-asset', text: m.asset }), mk('span', { class: 'pill ' + (s.dir === 'short' ? 'short' : 'long'), text: s.dir.toUpperCase() }),
+            s.tier ? mk('span', { class: 'pill', text: 'Tier ' + s.tier }) : null),
+          mk('div', { class: 'tr-mid' }, mk('span', { text: s.note || (s.dir === 'long' ? 'Long setup' : 'Short setup') }),
+            sug && sug !== s.tier ? mk('span', { class: 'muted', text: `App suggests tier ${sug}` + (m.suggestions?.[i]?.matches?.length ? ` (${m.suggestions[i].matches.length} levels within 1%)` : '') }) : null),
+          mk('div', { class: 'tr-res' }, mk('b', { text: mpx(s.level) }), mk('span', { class: 'muted', text: dist == null ? '' : `${dist > 0 ? '+' : ''}${dist.toFixed(1)}% from price` }))));
+      });
+    }
+    if (!n) list.append(mk('div', { class: 'tl-empty', text: 'No setups in this week\'s prep yet. Add them on the Prep tab.' }));
+    return mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'Prep setups' }),
+      mk('span', { class: 'muted', text: `Week ${isoWeek(r.week_start)} · ${fmtDate(r.week_start)} to ${fmtDate(addDays(r.week_start, 6))}` })), list);
+  }
   async function loadDaily() {
     const day = zurichDay();
     const wd = new Date(day + 'T12:00:00Z').getUTCDay();
@@ -599,6 +636,9 @@
       const ids = DAILY.filter(g => g.saved && (!g.weekend || wd === 0 || wd === 6)).flatMap(g => g.items.map(i => i[0]));
       $('#daily-progress').textContent = `${ids.filter(i => done.has(i)).length} of ${ids.length} done today`;
     };
+    // This week's prep setups on top (6 Dec 2026): level, direction, tier, distance from price. Read only; edit in Prep.
+    const prepSlot = mk('div', { id: 'daily-prep' }); box.append(prepSlot);
+    loadDailyPrep().then(r => { if (r) prepSlot.append(dailyPrepBlock(r)); });
     // ETH/BTC tilt on top (6 Dec 2026): which of the two to prefer today.
     const tiltSlot = mk('div', { id: 'daily-tilt' }); box.append(tiltSlot);
     (MACRO.ethbtc ? Promise.resolve() : loadMacroData()).then(() => { if (MACRO.ethbtc) tiltSlot.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'ETH or BTC?' }), mk('span', { class: 'muted', text: 'ETH/BTC tilt' })), tiltBox(MACRO.ethbtc))); });
