@@ -61,6 +61,7 @@
     if (tab === 'history') loadHistory();
     if (tab === 'alerts') loadAlerts();
     if (tab === 'daily') loadDaily();
+    if (tab === 'setups') loadSetups();
     if (tab === 'journal') loadJournal();
     if (tab === 'levels') { loadMacro().then(loadTrendlines); }
     if (tab === 'prep') { if (plan.rows.length || prepLoaded) loadPrep(); else loadPlan().then(loadPrep); }
@@ -147,7 +148,40 @@
     $('#plan-saved').textContent = plan.saved_at ? `Saved ${fmtTime(plan.saved_at)} · written ${fmtDate(plan.rows[0]?.written)}` : 'No plan saved yet.';
     if (plan.rows[0] && plan.rows[0].week_end < today) banner('This plan is for a week that has ended. Start next week from it, or write a new one.');
     renderPlan();
+    renderPlanView();
   }
+
+  // Plan, read view (6 Dec 2026): the week in short. Setups are listed on the Set Ups tab; the full editor opens on request.
+  const firstSentence = (t) => { const s = String(t || '').trim(); const m = /^(.+?[.!?])(\s|$)/.exec(s); return m ? m[1] : s; };
+  const shortRisk = (t) => String(t || '').split(/[:(]/)[0].trim();
+  function renderPlanView() {
+    const box = $('#plan-view'); box.textContent = '';
+    const rows = plan.rows, ws = rows[0]?.week_start;
+    $('#plan-view-week').textContent = ws ? `Week ${isoWeek(ws)} · ${fmtDate(ws)} to ${fmtDate(addDays(ws, 6))} · written ${fmtDate(rows[0].written)}` : 'No plan yet';
+    if (!rows.length) { box.append(mk('p', { class: 'muted', text: 'No plan saved yet. Open the editor to write one.' })); return; }
+    const by = (s) => rows.filter(r => r.section === s);
+    const head = by('headline')[0];
+    if (head) box.append(mk('div', { class: 'card pv-head' }, mk('p', { text: head.title })));
+    const sec = (title, hint, body) => box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: title }), hint ? mk('span', { class: 'muted', text: hint }) : null), body));
+    const longs = by('long'), shorts = by('short');
+    sec('Setups', '', mk('div', { class: 'pv-line' }, mk('span', { text: `${longs.length} long${longs.length === 1 ? '' : 's'}, ${shorts.length} short idea${shorts.length === 1 ? '' : 's'}: ` + [...new Set(longs.map(r => (ASSETS.find(a => a.id === r.asset) || {}).label || r.asset))].join(', ') + '.' }),
+      mk('button', { class: 'small', type: 'button', text: 'Open Set Ups', onclick: () => show('setups') })));
+    const ex = mk('div', { class: 'pv-list' });
+    by('exit').forEach(r => ex.append(mk('div', { class: 'pv-row' }, mk('b', { text: (ASSETS.find(a => a.id === r.asset) || {}).label || r.asset }), mk('span', { text: r.title }))));
+    if (by('exit').length) sec('Positions and exits', '', ex);
+    const ev = mk('div', { class: 'pv-list' });
+    by('risk').forEach(r => { const t = String(r.title || ''); const i = t.indexOf(': '); const when = i > 0 && i < 40 ? t.slice(0, i) : ''; ev.append(mk('div', { class: 'pv-row' }, when ? mk('b', { text: when }) : null, mk('span', { text: firstSentence(when ? t.slice(i + 2) : t) }))); });
+    if (by('risk').length) sec('Key dates', 'times are Zurich', ev);
+    const rl = by('rule');
+    if (rl.length) {
+      const d = mk('details', { class: 'pv-rules' }, mk('summary', { text: `Rules for the week (${rl.length})` }));
+      const ul = mk('ul'); rl.forEach(r => ul.append(mk('li', { text: r.title }))); d.append(ul);
+      box.append(mk('div', { class: 'sec' }, d));
+    }
+  }
+  const planEditor = (on) => { $('#plan-edit').hidden = !on; $('#plan-view').hidden = on; $('#plan-viewbar').hidden = on; };
+  $('#plan-edit-open').addEventListener('click', () => planEditor(true));
+  $('#plan-edit-close').addEventListener('click', async () => { planEditor(false); await loadPlan(); });
 
   function renderPlan() {
     const box = $('#plan-sections'); box.textContent = '';
@@ -566,7 +600,7 @@
       ['w3', 'Fill the Prep tab for BTC and ETH (about 5 min each):', 'zones, swings, your pro-trend call, up to 3 setups with a tier.'],
     ] },
     { id: 'trade', title: 'Before and after a trade', saved: false, items: [
-      ['t1', 'On the plan:', 'the setup is in the weekly plan or on your Prep radar.'],
+      ['t1', 'On the Set Ups tab:', 'the setup is one of yours or one of Claude\'s for this week.'],
       ['t2', 'Tier and pro-trend call:', 'against your call or the weekly bias means Setup Only size.'],
       ['t3', 'Trigger met on your chart,', 'not only in an alert.'],
       ['t4', 'Stop first, size from the stop.', 'BTC and ETH count as one bet.'],
@@ -636,16 +670,7 @@
       const ids = DAILY.filter(g => g.saved && (!g.weekend || wd === 0 || wd === 6)).flatMap(g => g.items.map(i => i[0]));
       $('#daily-progress').textContent = `${ids.filter(i => done.has(i)).length} of ${ids.length} done today`;
     };
-    // This week's prep setups on top (6 Dec 2026): level, direction, tier, distance from price. Read only; edit in Prep.
-    const prepSlot = mk('div', { id: 'daily-prep' }); box.append(prepSlot);
-    loadDailyPrep().then(r => { if (r) prepSlot.append(dailyPrepBlock(r)); });
-    // ETH/BTC tilt on top (6 Dec 2026): which of the two to prefer today.
-    const tiltSlot = mk('div', { id: 'daily-tilt' }); box.append(tiltSlot);
-    (MACRO.ethbtc ? Promise.resolve() : loadMacroData()).then(() => { if (MACRO.ethbtc) tiltSlot.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'ETH or BTC?' }), mk('span', { class: 'muted', text: 'ETH/BTC tilt' })), tiltBox(MACRO.ethbtc))); });
-    // BTC value levels on top (4 Dec 2026): realized price, LTH cost basis, balanced price.
-    const vl = mk('div', { class: 'vl' });
-    box.append(mk('div', { class: 'sec', id: 'value-levels' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'BTC value levels' }), mk('span', { class: 'muted', id: 'vl-note', text: 'Loading…' })), vl));
-    loadValueLevels(vl);
+    // 6 Dec 2026: Daily holds only the routine (to-dos and who does what); setups, ETH/BTC and value levels moved to Set Ups.
     // Who does what (the routine's first section).
     const who = mk('div', { class: 'hist' });
     WHO.forEach(([t, d]) => who.append(mk('div', { class: 'h' }, mk('b', { text: t }), mk('span', { text: d }))));
@@ -674,9 +699,46 @@
       }
       box.append(mk('div', { class: 'sec' }, head, list));
     }
-    const rules = mk('ul', { class: 'muted' }); RULES.forEach(r => rules.append(mk('li', { text: r })));
-    box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'Rules of thumb' })), rules));
     progress();
+  }
+
+  // ---------- Set Ups tab (6 Dec 2026): Marc's prep setups, Claude's plan setups, ETH/BTC tilt, BTC value levels ----------
+  async function loadSetups() {
+    const box = $('#setups');
+    if (!plan.rows.length) await loadPlan();
+    if (!MACRO.rows.length) await loadMacroData();
+    const prep = await loadDailyPrep();
+    box.textContent = '';
+    if (prep) { const b = dailyPrepBlock(prep); $('h2', b).textContent = 'My setups'; $('.sec-head .muted', b).textContent = `from your Prep · Week ${isoWeek(prep.week_start)}`; box.append(b); }
+    box.append(planSetupsBlock());
+    if (MACRO.ethbtc) box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'ETH or BTC?' }), mk('span', { class: 'muted', text: 'ETH/BTC tilt' })), tiltBox(MACRO.ethbtc)));
+    const vl = mk('div', { class: 'vl' });
+    box.append(mk('div', { class: 'sec', id: 'value-levels' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'BTC value levels' }), mk('span', { class: 'muted', id: 'vl-note', text: 'Loading…' })), vl));
+    loadValueLevels(vl);
+    const d = mk('details', { class: 'pv-rules' }, mk('summary', { text: 'Rules of thumb' }));
+    const ul = mk('ul'); RULES.forEach(r => ul.append(mk('li', { text: r }))); d.append(ul);
+    box.append(mk('div', { class: 'sec' }, d));
+  }
+  function planSetupsBlock() {
+    const longs = plan.rows.filter(r => r.section === 'long'), shorts = plan.rows.filter(r => r.section === 'short');
+    const list = mk('div', { class: 'tl' });
+    for (const r of longs) {
+      const price = MACRO.prices[r.asset]?.close ?? null, lvl = r.level ? Number(r.level) : null;
+      const dist = price != null && lvl ? (lvl / price - 1) * 100 : null;
+      const name = (ASSETS.find(a => a.id === r.asset) || {}).label || r.asset;
+      const det = mk('details', { class: 'trow-d' },
+        mk('summary', { class: 'trow' },
+          mk('div', { class: 'tr-id' }, mk('span', { class: 'tr-asset', text: name }), mk('span', { class: 'pill long', text: 'LONG' })),
+          mk('div', { class: 'tr-mid' }, mk('span', { text: r.title }), mk('span', { class: 'muted', text: shortRisk(r.risk_class) })),
+          mk('div', { class: 'tr-res' }, mk('b', { text: lvl ? mpx(lvl) : '—' }), mk('span', { class: 'muted', text: dist == null ? '' : `${dist > 0 ? '+' : ''}${dist.toFixed(1)}% from price` }))),
+        mk('div', { class: 'trow-more' },
+          ...[['Trigger', r.trigger], ['Stop', r.stop], ['Target', r.target], ['Risk', r.risk_class], ['Note', r.note]].filter(([, v]) => v).map(([k, v]) => mk('p', {}, mk('b', { text: k + ' ' }), v))));
+      list.append(det);
+    }
+    for (const r of shorts) list.append(mk('div', { class: 'trow' }, mk('div', { class: 'tr-id' }, mk('span', { class: 'pill short', text: 'SHORT' })), mk('div', { class: 'tr-mid' }, mk('span', { text: r.title }), r.note ? mk('span', { class: 'muted', text: firstSentence(r.note) }) : null), mk('div')));
+    if (!longs.length && !shorts.length) list.append(mk('div', { class: 'tl-empty', text: 'No setups in the weekly plan.' }));
+    const ws = plan.rows[0]?.week_start;
+    return mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: "Claude's setups" }), mk('span', { class: 'muted', text: ws ? `from the weekly plan · Week ${isoWeek(ws)} · tap for trigger, stop, target` : 'from the weekly plan' })), list);
   }
 
   // ---------- BTC value levels (4 Dec 2026) ----------
@@ -932,6 +994,6 @@
   loadLevels(); loadPlan(); loadMacro().then(loadTrendlines);
   let start = new URLSearchParams(location.search).get('tab') || 'daily';
   if (!new URLSearchParams(location.search).get('tab')) { try { start = localStorage.getItem('afk.tab') || 'daily'; } catch { /* ignore */ } }
-  show(['levels', 'plan', 'daily', 'prep', 'alerts', 'journal', 'history'].includes(start) ? start : 'daily');
+  show(['levels', 'plan', 'daily', 'setups', 'prep', 'alerts', 'journal', 'history'].includes(start) ? start : 'daily');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();

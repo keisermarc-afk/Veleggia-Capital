@@ -24,11 +24,12 @@
     </div>
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button role="tab" data-tab="daily" aria-selected="false">Daily</button>
-      <button role="tab" data-tab="alerts" aria-selected="false">Alerts</button>
+      <button role="tab" data-tab="setups" aria-selected="false">Set Ups</button>
       <button role="tab" data-tab="journal" aria-selected="false">Journal</button>
       <button role="tab" data-tab="levels" aria-selected="false">Levels</button>
       <button role="tab" data-tab="plan" aria-selected="false">Plan</button>
       <button role="tab" data-tab="prep" aria-selected="false">Prep</button>
+      <button role="tab" data-tab="alerts" aria-selected="false">Alerts</button>
       <button role="tab" data-tab="history" aria-selected="false">History</button>
     </nav>
   </header>
@@ -44,17 +45,29 @@
       <div class="cards" id="level-cards"></div>
     </section>
 
+    <section id="tab-setups" class="tab" hidden>
+      <div id="setups"></div>
+    </section>
+
     <section id="tab-plan" class="tab" hidden>
+      <div class="plan-head" id="plan-viewbar">
+        <div class="plan-week" id="plan-view-week">—</div>
+        <div class="plan-actions"><button class="ghost" id="plan-edit-open" type="button">Edit plan</button></div>
+      </div>
+      <div id="plan-view"></div>
+      <div id="plan-edit" hidden>
       <div class="plan-head">
         <label class="f">Week starting (Monday)<input type="date" id="plan-week-start"></label>
         <div class="plan-week" id="plan-week">—</div>
         <div class="plan-actions">
           <button class="ghost" id="plan-next">Start next week from this plan</button>
+          <button class="ghost" id="plan-edit-close" type="button">Close editor</button>
           <button class="primary" id="plan-save">Save plan</button>
         </div>
       </div>
       <p class="muted" id="plan-saved"></p>
       <div id="plan-sections"></div>
+      </div>
     </section>
 
     <section id="tab-daily" class="tab" hidden>

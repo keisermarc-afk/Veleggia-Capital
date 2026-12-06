@@ -282,3 +282,21 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .tilt.btc { border-color: rgba(255,162,26,.55); background: rgba(255,162,26,.08); }
 .tilt.btc b { color: var(--amber); }
 .tilt .muted { font-size: .76rem; }
+
+/* ---------- Set Ups tab and plan view (6 Dec 2026) ---------- */
+.pv-head p { margin: 0; line-height: 1.5; }
+.pv-line { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; font-size: .9rem; }
+.pv-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--slate); overflow: hidden; }
+.pv-row { display: grid; grid-template-columns: minmax(6rem, auto) 1fr; gap: .8rem; padding: .6rem .8rem; font-size: .86rem; line-height: 1.45; }
+.pv-row + .pv-row { border-top: 1px solid var(--line); }
+.pv-row b { color: var(--amber); font-weight: 600; white-space: nowrap; }
+.pv-rules summary { cursor: pointer; font-weight: 600; padding: .4rem 0; }
+.pv-rules ul { margin: .4rem 0 0; padding-left: 1.1rem; color: var(--muted); font-size: .86rem; line-height: 1.5; }
+.trow-d + .trow-d, .trow-d + .trow, .tl > .trow + .trow-d { border-top: 1px solid var(--line); }
+.trow-d > summary { list-style: none; }
+.trow-d > summary::-webkit-details-marker { display: none; }
+.trow-d[open] > summary { background: var(--raised); }
+.trow-more { padding: .2rem .9rem .8rem; font-size: .84rem; line-height: 1.5; background: var(--raised); }
+.trow-more p { margin: .35rem 0; }
+.trow-more b { color: var(--muted); font-weight: 600; }
+@media (max-width: 40rem) { .pv-row { grid-template-columns: 1fr; gap: .15rem; } }
