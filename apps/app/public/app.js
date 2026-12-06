@@ -62,6 +62,7 @@
     if (tab === 'alerts') loadAlerts();
     if (tab === 'daily') loadDaily();
     if (tab === 'journal') loadJournal();
+    if (tab === 'levels') loadMacro();
     if (tab === 'prep') { if (plan.rows.length || prepLoaded) loadPrep(); else loadPlan().then(loadPrep); }
   }
   tabs.forEach(b => b.addEventListener('click', () => show(b.dataset.tab)));
@@ -238,6 +239,82 @@
     banner('Copied into next week. Edit it, then press Save plan.', true);
   });
 
+
+  // ---------- macro ranges (6 Dec 2026) ----------
+  const MACRO = { rows: [], prices: {}, editing: null };
+  const TF_NAME = { '1M': 'monthly', '1W': 'weekly', '3D': '3-day', '1D': 'daily' };
+  const mpx = (v) => Number(v).toLocaleString('en-US', { maximumFractionDigits: Number(v) >= 10000 ? 0 : 2 });
+  async function loadMacro() {
+    try { const r = await api('/api/macro'); MACRO.rows = r.rows; MACRO.prices = r.prices; } catch (e) { banner(e.message); return; }
+    renderMacro();
+  }
+  function macroLadderJs(r) {
+    const out = [{ price: +r.range_high, kind: 'high' }, { price: +r.range_low, kind: 'low' }];
+    if (r.mid) out.push({ price: +r.mid, kind: 'mid' });
+    r.levels.split(';').filter(Boolean).forEach(l => { if (!out.some(o => o.price === +l)) out.push({ price: +l, kind: 'level' }); });
+    return out.sort((a, b) => b.price - a.price);
+  }
+  function renderMacro() {
+    const box = $('#macro'); box.textContent = '';
+    const cards = mk('div', { class: 'macro-cards' });
+    for (const r of MACRO.rows) {
+      const price = MACRO.prices[r.asset]?.close ?? null;
+      const hi = +r.range_high, lo = +r.range_low, mid = r.mid ? +r.mid : (hi + lo) / 2;
+      const pct = price != null ? (price - lo) / (hi - lo) : null;
+      const where = price == null ? '' : price > hi ? 'above the range' : price < lo ? 'below the range' : price >= mid ? 'upper half' : 'lower half';
+      const card = mk('div', { class: 'card macro' });
+      card.append(mk('h3', {}, r.asset + ' macro range', mk('small', { text: `${TF_NAME[r.timeframe] || r.timeframe} · set ${fmtDate(r.set_on)}` })));
+      if (price != null) {
+        const bar = mk('div', { class: 'mbar', role: 'img', 'aria-label': `${r.asset} at ${Math.round(pct * 100)}% of the macro range` });
+        if (r.mid) bar.append(mk('span', { class: 'mbar-mid', style: `left:${((mid - lo) / (hi - lo)) * 100}%` }));
+        bar.append(mk('span', { class: 'mbar-dot', style: `left:${Math.max(0, Math.min(1, pct)) * 100}%` }));
+        card.append(mk('div', { class: 'mpos' }, mk('b', { text: mpx(price) }), mk('span', { text: price < lo ? `${((1 - price / lo) * 100).toFixed(1)}% below the range low` : price > hi ? `${((price / hi - 1) * 100).toFixed(1)}% above the range high` : `${Math.round(pct * 100)}% of the range · ${where}` })), bar,
+          mk('div', { class: 'mbar-ends muted' }, mk('span', { text: mpx(lo) }), mk('span', { text: mpx(hi) })));
+      }
+      const lad = mk('div', { class: 'ladder' });
+      const levels = macroLadderJs(r);
+      let placed = price == null;
+      for (const l of levels) {
+        if (!placed && price >= l.price) { lad.append(mk('div', { class: 'lrow here' }, mk('span', { text: mpx(price) }), mk('span', { text: 'price now' }))); placed = true; }
+        const dist = price != null ? (l.price / price - 1) * 100 : null;
+        lad.append(mk('div', { class: 'lrow ' + l.kind }, mk('span', { text: mpx(l.price) }),
+          mk('span', { text: { high: 'Range high', low: 'Range low', mid: 'Mid', level: '' }[l.kind] }),
+          mk('span', { class: 'muted', text: dist == null ? '' : (dist > 0 ? '+' : '') + dist.toFixed(1) + '%' })));
+      }
+      if (!placed) lad.append(mk('div', { class: 'lrow here' }, mk('span', { text: mpx(price) }), mk('span', { text: 'price now' })));
+      card.append(lad);
+      if (r.note) card.append(mk('p', { class: 'mnote', text: r.note }));
+      card.append(mk('div', { class: 'card-foot' }, mk('button', { class: 'small', type: 'button', text: 'Edit', onclick: () => { MACRO.editing = r.asset; renderMacro(); } })));
+      cards.append(MACRO.editing === r.asset ? macroForm(r) : card);
+    }
+    if (MACRO.editing === '__new') cards.append(macroForm({ asset: '', timeframe: '1M', range_high: '', mid: '', range_low: '', levels: '', note: '' }));
+    box.append(mk('div', { class: 'sec-head' }, mk('h2', { text: 'Macro ranges' }), mk('span', { class: 'muted', text: 'context only, no alerts' }),
+      mk('button', { class: 'small', type: 'button', text: 'Add', onclick: () => { MACRO.editing = '__new'; renderMacro(); } })), cards);
+  }
+  function macroForm(r) {
+    const isNew = !r.asset;
+    const form = mk('form', { class: 'card', novalidate: '' });
+    const sel = (label, name, value, opts) => { const s = mk('select', { name }); opts.forEach(([v, t]) => { const o = mk('option', { value: v, text: t }); if (v === value) o.selected = true; s.append(o); }); return mk('label', { class: 'f' }, label, s, mk('span', { class: 'msg' })); };
+    form.append(mk('h3', { text: isNew ? 'New macro range' : r.asset + ' macro range' }));
+    form.append(mk('div', { class: 'row3' },
+      isNew ? sel('Asset', 'asset', 'BTC', [['BTC', 'BTC'], ['ETH', 'ETH'], ['SPX', 'S&P (ES)'], ['NDX', 'Nasdaq (NQ)'], ['INJ', 'INJ']]) : null,
+      sel('Chart', 'timeframe', r.timeframe, [['1M', 'Monthly'], ['1W', 'Weekly'], ['3D', '3-day'], ['1D', 'Daily']]),
+      field('Range high', 'range_high', r.range_high, { numeric: true }), field('Mid', 'mid', r.mid, { numeric: true }), field('Range low', 'range_low', r.range_low, { numeric: true })));
+    form.append(field('Other levels', 'levels', (r.levels || '').split(';').join('; '), { hint: 'separate with ;' }));
+    form.append(field('Note', 'note', r.note, { textarea: true, rows: 3 }));
+    const save = mk('button', { class: 'primary', type: 'submit', text: 'Save' });
+    form.append(mk('div', { class: 'card-foot' }, mk('button', { class: 'ghost', type: 'button', text: 'Cancel', onclick: () => { MACRO.editing = null; renderMacro(); } }), save));
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const body = Object.fromEntries(new FormData(form).entries());
+      const asset = isNew ? body.asset : r.asset;
+      save.disabled = true;
+      try { await api('/api/macro/' + asset, { method: 'PUT', body: JSON.stringify(body) }); MACRO.editing = null; banner('Macro range saved.', true); await loadMacro(); }
+      catch (e) { showErrors(form, e.errors); banner(e.message); }
+      finally { save.disabled = false; }
+    });
+    return form;
+  }
 
   // ---------- trade journal (3 Dec 2026) ----------
   const J = { rows: [], account: null, editing: null, group: 'setup_type' };
@@ -742,7 +819,7 @@
 
   // ---------- start ----------
   api('/api/me').then(m => { $('#who').textContent = `Signed in as ${m.email} · not investment advice`; }).catch(e => banner(e.message));
-  loadLevels(); loadPlan();
+  loadLevels(); loadPlan(); loadMacro();
   let start = new URLSearchParams(location.search).get('tab') || 'daily';
   if (!new URLSearchParams(location.search).get('tab')) { try { start = localStorage.getItem('afk.tab') || 'daily'; } catch { /* ignore */ } }
   show(['levels', 'plan', 'daily', 'prep', 'alerts', 'journal', 'history'].includes(start) ? start : 'daily');

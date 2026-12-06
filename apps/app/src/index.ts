@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import {
   validateLevel, validatePlan, sortLevels, toCsv, LEVEL_COLUMNS, PLAN_COLUMNS, ASSETS,
-  validatePrep, buildAuto, suggestTier, PREP_ASSETS, validateTrade, ruleMarket, type Trade,
+  validatePrep, buildAuto, suggestTier, PREP_ASSETS, validateTrade, ruleMarket, type Trade, validateMacro, type MacroRow,
   type LevelRow, type PlanRow, type PrepData, type PrepAsset,
 } from '../../../packages/data/src';
 import { requireAccess, sameOrigin } from './auth';
@@ -140,6 +140,30 @@ app.put('/api/prep/:asset', async c => {
     db.prepare('INSERT INTO weekly_prep_history (week_start, asset, data, saved_at, saved_by) VALUES (?, ?, ?, ?, ?)').bind(v.week_start, v.asset, json, at, by),
   ]);
   return c.json({ asset: v.asset, data, updated_at: at, suggestions: sugg });
+});
+
+// ---------- Macro ranges (6 Dec 2026) ----------
+app.get('/api/macro', async c => {
+  const { results } = await c.env.DB.prepare('SELECT * FROM macro_ranges ORDER BY asset').all<MacroRow & { updated_at: string; updated_by: string }>();
+  const last = await kvGet<{ at: string; prices: Record<string, { date_ny: string; close: number }> }>(c.env.DB, 'last_prices');
+  const order = ['BTC', 'ETH', 'SPX', 'NDX', 'INJ'];
+  return c.json({ rows: results.sort((a, b) => order.indexOf(a.asset) - order.indexOf(b.asset)), prices: last?.prices || {}, prices_at: last?.at || null });
+});
+app.put('/api/macro/:asset', async c => {
+  const asset = c.req.param('asset').toUpperCase();
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  if (!body) return c.json({ error: 'Send the macro range as JSON.' }, 400);
+  const prev = await c.env.DB.prepare('SELECT * FROM macro_ranges WHERE asset = ?').bind(asset).first<MacroRow>();
+  const v = validateMacro({ ...body, asset }, zurichToday(), prev);
+  if (!v.ok) return c.json({ error: 'Some fields need fixing.', errors: v.errors }, 422);
+  const r = v.row, at = nowIso(), by = c.get('email');
+  await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO macro_ranges (asset, timeframe, range_high, mid, range_low, levels, note, set_on, updated_at, updated_by)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(asset) DO UPDATE SET timeframe = ?2, range_high = ?3, mid = ?4, range_low = ?5,
+      levels = ?6, note = ?7, set_on = ?8, updated_at = ?9, updated_by = ?10`).bind(r.asset, r.timeframe, r.range_high, r.mid, r.range_low, r.levels, r.note, r.set_on, at, by),
+    c.env.DB.prepare('INSERT INTO macro_ranges_history (asset, data, saved_at, saved_by) VALUES (?, ?, ?, ?)').bind(r.asset, JSON.stringify(r), at, by),
+  ]);
+  return c.json({ row: { ...r, updated_at: at, updated_by: by } });
 });
 
 // ---------- Trade journal (3 Dec 2026) ----------

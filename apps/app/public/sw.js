@@ -1,6 +1,6 @@
 // Service worker: makes the app installable and loads the app shell fast.
 // API calls always go to the network (levels and plans must never be stale).
-const CACHE = 'afk-shell-v13';
+const CACHE = 'afk-shell-v14';
 const SHELL = ['/', '/index.html', '/app.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

@@ -53,6 +53,14 @@ export async function runCheck(env: Env, now: Date, opts: { send: boolean; origi
     const btcH = ((market as unknown as { hourly?: Record<string, { date: string; close: number | string }[]> }).hourly?.BTC || []).slice()
       .sort((a, b) => a.date < b.date ? 1 : -1)[0];
     if (btcH && Number.isFinite(Number(btcH.close))) await kvSet(db, 'btc_last', { date_ny: btcH.date, close: Number(btcH.close) });
+    // Latest hourly close per crypto asset, for the macro ranges panel (6 Dec 2026).
+    const hourly = (market as unknown as { hourly?: Record<string, { date: string; close: number | string }[]> }).hourly || {};
+    const last: Record<string, { date_ny: string; close: number }> = {};
+    for (const [a, bars] of Object.entries(hourly)) {
+      const b = (bars || []).slice().sort((x, y) => x.date < y.date ? 1 : -1)[0];
+      if (b && Number.isFinite(Number(b.close))) last[a] = { date_ny: b.date, close: Number(b.close) };
+    }
+    if (Object.keys(last).length) await kvSet(db, 'last_prices', { at: now.toISOString(), prices: last });
     // High-impact US calendar for the prep sheet, refreshed every 6 hours; a failure is only noted.
     const cal = await kvGet<{ at: string }>(db, 'calendar');
     if (!cal || now.getTime() - Date.parse(cal.at) > 6 * 36e5) {

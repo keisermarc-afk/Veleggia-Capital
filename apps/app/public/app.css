@@ -248,3 +248,25 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .f.chk:has(input:checked) { border-color: rgba(255,162,26,.6); background: rgba(255,162,26,.1); color: var(--amber); }
 .f.chk input { width: 1.1rem; height: 1.1rem; margin: 0; padding: 0; accent-color: var(--amber); box-shadow: none; flex: none; }
 .f input[readonly] { color: var(--muted); }
+
+/* ---------- macro ranges (6 Dec 2026) ---------- */
+#macro { margin-bottom: 1.6rem; }
+#macro .sec-head .small { margin-left: auto; }
+.macro-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .8rem; }
+.mpos { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; margin: .2rem 0 .5rem; }
+.mpos b { font: 600 1.3rem var(--mono); color: var(--amber); }
+.mpos span { font-size: .84rem; color: var(--muted); }
+.mbar { position: relative; height: .5rem; border-radius: 999px; background: linear-gradient(90deg, rgba(52,211,153,.25), var(--raised) 50%, rgba(248,113,113,.25)); border: 1px solid var(--line); }
+.mbar-mid { position: absolute; top: -.25rem; bottom: -.25rem; width: 2px; background: var(--text); opacity: .6; }
+.mbar-dot { position: absolute; top: 50%; width: .9rem; height: .9rem; margin: -.45rem 0 0 -.45rem; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 3px var(--ink); }
+.mbar-ends { display: flex; justify-content: space-between; font: .72rem var(--mono); margin: .3rem 0 .7rem; }
+.ladder { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+.lrow { display: grid; grid-template-columns: 6.5rem 1fr auto; gap: .6rem; padding: .38rem .7rem; font: .8rem var(--mono); align-items: center; }
+.lrow + .lrow { border-top: 1px solid var(--line); }
+.lrow span:nth-child(2) { font-family: var(--sans); color: var(--muted); }
+.lrow.high, .lrow.low { background: rgba(255,162,26,.06); }
+.lrow.high span:first-child, .lrow.low span:first-child { color: var(--amber); font-weight: 600; }
+.lrow.mid span:first-child { font-weight: 600; }
+.lrow.here { background: rgba(91,155,255,.12); }
+.lrow.here span { color: var(--focus) !important; font-weight: 600; }
+.mnote { font-size: .84rem; color: var(--muted); margin: .7rem 0 0; line-height: 1.45; }
