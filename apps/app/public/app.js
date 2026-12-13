@@ -167,6 +167,18 @@
     const longs = by('long'), shorts = by('short');
     sec('Setups', '', mk('div', { class: 'pv-line' }, mk('span', { text: `${longs.length} long${longs.length === 1 ? '' : 's'}, ${shorts.length} short idea${shorts.length === 1 ? '' : 's'}: ` + [...new Set(longs.map(r => (ASSETS.find(a => a.id === r.asset) || {}).label || r.asset))].join(', ') + '.' }),
       mk('button', { class: 'small', type: 'button', text: 'Open Set Ups', onclick: () => show('setups') })));
+    // Your prep setups for the plan's week (13 Dec 2026), including the open idea.
+    const mine = mk('div', { class: 'pv-list' });
+    box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'Your prep setups' }), mk('span', { class: 'muted', text: 'from the Prep tab' })), mine));
+    api('/api/prep?week=' + ws).then(r => {
+      let n = 0;
+      for (const m of r.markets) for (const s of (m.data?.setups || [])) {
+        n++;
+        mine.append(mk('div', { class: 'pv-row' }, mk('b', { text: (m.asset === 'IDEA' ? (m.data.symbol || 'Idea') : m.asset) + ' ' + s.dir }),
+          mk('span', { text: `${mpx(s.level)}${s.tier ? ' · tier ' + s.tier : ''}${s.note ? ' · ' + s.note : ''}` })));
+      }
+      if (!n) mine.append(mk('div', { class: 'pv-row' }, mk('span', { class: 'muted', text: 'No prep setups for this week yet.' })));
+    }).catch(() => mine.append(mk('div', { class: 'pv-row' }, mk('span', { class: 'muted', text: 'Prep could not be loaded.' }))));
     const ex = mk('div', { class: 'pv-list' });
     by('exit').forEach(r => ex.append(mk('div', { class: 'pv-row' }, mk('b', { text: (ASSETS.find(a => a.id === r.asset) || {}).label || r.asset }), mk('span', { text: r.title }))));
     if (by('exit').length) sec('Positions and exits', '', ex);
@@ -648,7 +660,7 @@
         const dist = price != null ? (s.level / price - 1) * 100 : null;
         const sug = m.suggestions?.[i]?.tier || s.suggested || '';
         list.append(mk('div', { class: 'trow' },
-          mk('div', { class: 'tr-id' }, mk('span', { class: 'tr-asset', text: m.asset }), mk('span', { class: 'pill ' + (s.dir === 'short' ? 'short' : 'long'), text: s.dir.toUpperCase() }),
+          mk('div', { class: 'tr-id' }, mk('span', { class: 'tr-asset', text: m.asset === 'IDEA' ? (m.data.symbol || 'Idea') : m.asset }), mk('span', { class: 'pill ' + (s.dir === 'short' ? 'short' : 'long'), text: s.dir.toUpperCase() }),
             s.tier ? mk('span', { class: 'pill', text: 'Tier ' + s.tier }) : null),
           mk('div', { class: 'tr-mid' }, mk('span', { text: s.note || (s.dir === 'long' ? 'Long setup' : 'Short setup') }),
             sug && sug !== s.tier ? mk('span', { class: 'muted', text: `App suggests tier ${sug}` + (m.suggestions?.[i]?.matches?.length ? ` (${m.suggestions[i].matches.length} levels within 1%)` : '') }) : null),
@@ -822,12 +834,18 @@
     const form = mk('form', { class: 'card', novalidate: '' });
     const filled = [!!d.pro_trend, (d.supply || []).length > 0, (d.demand || []).length > 0, (d.swing_highs || []).length > 0, (d.swing_lows || []).length > 0, (d.setups || []).length > 0].filter(Boolean).length;
     const status = mk('small', { text: `${filled} of 6 filled` + (m.updated_at ? ' · saved ' + fmtTime(m.updated_at) : startedFrom ? ' · from ' + fmtDate(startedFrom) : '') });
-    form.append(mk('h3', {}, a, status));
+    const idea = a === 'IDEA'; // open slot (13 Dec 2026): an asset of your choice, same fields, no automatic part
+    form.append(mk('h3', {}, idea ? (d.symbol ? d.symbol + ' · open idea' : 'Open idea') : a, status));
+    if (idea) {
+      const mkt = mk('select', { name: 'market' }); ['Crypto', 'Index', 'Stock', 'Commodity', 'FX'].forEach(v => { const o = mk('option', { value: v, text: v }); if ((d.market || 'Crypto') === v) o.selected = true; mkt.append(o); });
+      form.append(mk('p', { class: 'muted', text: 'Any asset you want to plan this week. It shows in Set Ups and in the Plan, like the others. The app has no price data for it, so there is no bias or distance, and the tier suggestion counts only your zones and swings.' }));
+      form.append(mk('div', { class: 'row3' }, field('Asset', 'symbol', d.symbol || '', { placeholder: 'e.g. SOL, XAUUSD, NVDA' }), mk('label', { class: 'f' }, 'Market', mkt, mk('span', { class: 'msg' }))));
+    }
     if (startedFrom) form.append(mk('p', { class: 'muted', text: `Zones and swings carried over from the week of ${fmtDate(startedFrom)}. Check them and save.` }));
 
     // Bias (automatic, from your rules)
     const w = au.weekly, dl = au.daily;
-    form.append(mk('div', { class: 'pgrp' }, mk('h4', { text: 'Bias · from your rules' }),
+    if (!idea) form.append(mk('div', { class: 'pgrp' }, mk('h4', { text: 'Bias · from your rules' }),
       kv(!!w, 'Weekly', mk('span', {}, biasPill(au.bias.weekly), ' ', w ? `close ${px(a, w.close)} ${w.side} EMA12 ${px(a, w.ema12)} / EMA21 ${px(a, w.ema21)}` : 'waiting for the next check')),
       kv(!!dl, 'Daily', mk('span', {}, biasPill(au.bias.daily), ' ', dl ? `${dl.confirmed || '—'} confirmed${dl.state !== dl.confirmed ? ', today ' + dl.state : ''}${dl.pending ? ', ' + dl.pending : ''}` : '—')),
       kv(!!au.macro_cycle, 'Macro cycle', au.macro_cycle || '—')));
@@ -851,7 +869,7 @@
         sg ? mk('div', { class: 'sugg' }, 'Suggested ', mk('b', { text: sg.tier }), ` · ${sg.matches.length} confluence${sg.matches.length === 1 ? '' : 's'}${sg.matches.length ? ': ' + sg.matches.join(', ') : ''}`) : null));
     });
     form.append(mk('div', { class: 'pgrp' }, mk('h4', { text: 'Trade context' }),
-      mk('div', { class: 'row3' }, mk('label', { class: 'f' }, 'Pro-trend', ptSel, mk('span', { class: 'msg' })), mk('div', { class: 'f' }, 'Suggestion', mk('span', { class: 'hint', text: au.pro_trend.dir.toUpperCase() }), useSugg)),
+      mk('div', { class: 'row3' }, mk('label', { class: 'f' }, 'Pro-trend', ptSel, mk('span', { class: 'msg' })), idea ? null : mk('div', { class: 'f' }, 'Suggestion', mk('span', { class: 'hint', text: au.pro_trend.dir.toUpperCase() }), useSugg)),
       mk('span', { class: 'muted', text: au.pro_trend.why }),
       field('Why (your words)', 'pro_trend_note', d.pro_trend_note, { placeholder: 'e.g. into the range low, longs are the priority' })), setupsBox);
 
@@ -861,23 +879,23 @@
       field('Supply zones', 'supply', zonesText(d.supply), { placeholder: 'e.g. 64000-65000', hint: 'low-high, separate with ;' }),
       field('Demand zones', 'demand', zonesText(d.demand), { placeholder: 'e.g. 55000-57000' }),
       mk('div', { class: 'row3' }, field('Swing highs', 'swing_highs', levelsText(d.swing_highs), { placeholder: 'e.g. 66200' }), field('Swing lows', 'swing_lows', levelsText(d.swing_lows), { placeholder: 'e.g. 57000; 55000' })),
-      kv(!!r, 'Your range', r ? `${px(a, r.low)} / ${r.mid != null ? px(a, r.mid) : 'no mid'} / ${px(a, r.high)} · ${r.zone}` : 'no range levels'),
+      ...(idea ? [] : [kv(!!r, 'Your range', r ? `${px(a, r.low)} / ${r.mid != null ? px(a, r.mid) : 'no mid'} / ${px(a, r.high)} · ${r.zone}` : 'no range levels'),
       kv(!!au.monthly_open, 'Monthly open', au.monthly_open ? px(a, au.monthly_open.open) : 'with the next check'),
       kv(!!dl, 'Daily EMA12/21', dl ? `${px(a, dl.ema12)} / ${px(a, dl.ema21)} · 50 ${px(a, dl.ema50)} · 200 ${px(a, dl.ema200)}` : '—'),
       kv(!!w, 'Weekly EMA12/21', w ? `${px(a, w.ema12)} / ${px(a, w.ema21)} (week of ${fmtDate(w.week)})` : '—'),
-      au.close != null ? mk('span', { class: 'muted', text: `Last daily close ${px(a, au.close)} (${fmtDate(au.day)}).` }) : null));
+      au.close != null ? mk('span', { class: 'muted', text: `Last daily close ${px(a, au.close)} (${fmtDate(au.day)}).` }) : null])));
     form.append(field('Notes', 'notes', d.notes, { textarea: true }));
 
-    const save = mk('button', { class: 'primary', type: 'submit', text: 'Save ' + a + ' prep' });
+    const save = mk('button', { class: 'primary', type: 'submit', text: idea ? 'Save idea' : 'Save ' + a + ' prep' });
     form.append(mk('div', { class: 'card-foot' }, mk('span', { class: 'muted', text: '' }), save));
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const fd = Object.fromEntries(new FormData(form).entries());
-      const body = { week_start: prepWs.value, pro_trend: fd.pro_trend, pro_trend_note: fd.pro_trend_note, supply: fd.supply, demand: fd.demand, swing_highs: fd.swing_highs, swing_lows: fd.swing_lows, notes: fd.notes, setups: [0, 1, 2].map(i => ({ dir: fd[`setups.${i}.dir`], level: fd[`setups.${i}.level`], tier: fd[`setups.${i}.tier`], note: fd[`setups.${i}.note`] })) };
+      const body = { week_start: prepWs.value, pro_trend: fd.pro_trend, pro_trend_note: fd.pro_trend_note, supply: fd.supply, demand: fd.demand, swing_highs: fd.swing_highs, swing_lows: fd.swing_lows, notes: fd.notes, symbol: fd.symbol, market: fd.market, setups: [0, 1, 2].map(i => ({ dir: fd[`setups.${i}.dir`], level: fd[`setups.${i}.level`], tier: fd[`setups.${i}.tier`], note: fd[`setups.${i}.note`] })) };
       save.disabled = true;
       try {
         await api('/api/prep/' + a, { method: 'PUT', body: JSON.stringify(body) });
-        banner(a + ' prep saved.', true); await loadPrep();
+        banner((idea ? (fd.symbol || 'Idea').toUpperCase() : a) + ' prep saved.', true); dpCache = null; await loadPrep();
       } catch (e) { showErrors(form, e.errors); banner(e.message); }
       finally { save.disabled = false; }
     });

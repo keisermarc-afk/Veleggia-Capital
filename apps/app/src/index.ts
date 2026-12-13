@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import {
   validateLevel, validatePlan, sortLevels, toCsv, LEVEL_COLUMNS, PLAN_COLUMNS, ASSETS,
   validatePrep, buildAuto, suggestTier, PREP_ASSETS, validateTrade, ruleMarket, type Trade, validateMacro, type MacroRow, validateTrendline, tiltFit, TILT_LABEL, type Tilt,
-  type LevelRow, type PlanRow, type PrepData, type PrepAsset,
+  type LevelRow, type PlanRow, type PrepData, type PrepKey, PREP_IDEA,
 } from '../../../packages/data/src';
 import { requireAccess, sameOrigin } from './auth';
 import { runCheck, kvGet, kvSet, noteFor } from './check';
@@ -101,8 +101,8 @@ async function prepCtx(db: D1Database): Promise<PrepCtx> {
   const { results } = await db.prepare('SELECT asset, watch_levels FROM range_levels').all<{ asset: string; watch_levels: string }>();
   return { rules: snap?.rules ?? null, extra, levels: Object.fromEntries(results.map(r => [r.asset, r.watch_levels])) };
 }
-const autoFor = (a: PrepAsset, ctx: PrepCtx) => buildAuto(a, ctx.rules, ctx.extra?.[a], ctx.levels[a]);
-const tiersFor = (d: PrepData, a: PrepAsset, ctx: PrepCtx) => { const auto = autoFor(a, ctx); return d.setups.map(s => suggestTier(s, d, auto)); };
+const autoFor = (a: PrepKey, ctx: PrepCtx) => a === PREP_IDEA ? buildAuto(a, null, null, null) : buildAuto(a, ctx.rules, ctx.extra?.[a], ctx.levels[a]);
+const tiersFor = (d: PrepData, a: PrepKey, ctx: PrepCtx) => { const auto = autoFor(a, ctx); return d.setups.map(s => suggestTier(s, d, auto)); };
 
 app.get('/api/prep', async c => {
   const week = c.req.query('week') || '';
@@ -110,10 +110,11 @@ app.get('/api/prep', async c => {
   const db = c.env.DB, ctx = await prepCtx(db);
   const { results } = await db.prepare('SELECT * FROM weekly_prep WHERE week_start = ?').bind(week).all<{ asset: string; data: string; updated_at: string; updated_by: string }>();
   const markets = [];
-  for (const a of PREP_ASSETS) {
+  for (const a of [...PREP_ASSETS, PREP_IDEA] as PrepKey[]) {
     const row = results.find(r => r.asset === a);
-    // An empty week starts from the latest earlier prep (zones and swings usually carry over).
-    const prev = row ? null : await db.prepare('SELECT week_start, data FROM weekly_prep WHERE asset = ? AND week_start < ? ORDER BY week_start DESC LIMIT 1').bind(a, week).first<{ week_start: string; data: string }>();
+    // An empty week starts from the latest earlier prep (zones and swings usually carry over); not the open slot,
+    // which holds a different asset from week to week.
+    const prev = row || a === PREP_IDEA ? null : await db.prepare('SELECT week_start, data FROM weekly_prep WHERE asset = ? AND week_start < ? ORDER BY week_start DESC LIMIT 1').bind(a, week).first<{ week_start: string; data: string }>();
     const data = row ? JSON.parse(row.data) as PrepData : null;
     markets.push({ asset: a, data, updated_at: row?.updated_at ?? null, previous: prev ? { week_start: prev.week_start, data: JSON.parse(prev.data) } : null,
       auto: autoFor(a, ctx), suggestions: data ? tiersFor(data, a, ctx) : [] });

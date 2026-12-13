@@ -10,6 +10,12 @@ import { normNumber, type FieldError } from './levels';
 /** Markets with a prep sheet. Start with BTC and ETH (the swing build); add more later. */
 export const PREP_ASSETS = ['BTC', 'ETH', 'ANT'] as const;
 export type PrepAsset = (typeof PREP_ASSETS)[number];
+/** Open slot (13 Dec 2026): one extra idea per week on an asset of Marc's choice, same fields, stored as "IDEA"
+ *  with the asset in data.symbol. No automatic part (the app has no data for an arbitrary symbol), so its tier
+ *  suggestion counts only Marc's own zones and swings. */
+export const PREP_IDEA = 'IDEA';
+export type PrepKey = PrepAsset | typeof PREP_IDEA;
+export const IDEA_MARKETS = ['Crypto', 'Index', 'Stock', 'Commodity', 'FX'] as const;
 
 export type Dir = 'long' | 'short';
 export interface Zone { lo: number; hi: number }
@@ -23,6 +29,7 @@ export interface PrepData {
   swing_lows: number[];
   setups: RadarSetup[];
   notes: string;
+  symbol?: string; market?: string; // open slot only
 }
 
 const clean = (v: unknown, max = 400) => String(v ?? '').trim().replace(/\s*\n\s*/g, ' ').slice(0, max);
@@ -56,12 +63,15 @@ function parseZones(raw: unknown, field: string, errors: FieldError[]): Zone[] {
 }
 
 export function validatePrep(input: Record<string, unknown>):
-  { ok: true; week_start: string; asset: PrepAsset; data: PrepData } | { ok: false; errors: FieldError[] } {
+  { ok: true; week_start: string; asset: PrepKey; data: PrepData } | { ok: false; errors: FieldError[] } {
   const errors: FieldError[] = [];
   const week_start = clean(input.week_start, 10);
   if (!isMonday(week_start)) errors.push({ field: 'week_start', message: 'Pick the Monday the week starts on.' });
-  const asset = clean(input.asset, 5).toUpperCase() as PrepAsset;
-  if (!PREP_ASSETS.includes(asset)) errors.push({ field: 'asset', message: 'Prep is set up for BTC, ETH and ANT.' });
+  const asset = clean(input.asset, 5).toUpperCase() as PrepKey;
+  if (!(PREP_ASSETS as readonly string[]).includes(asset) && asset !== PREP_IDEA) errors.push({ field: 'asset', message: 'Prep is set up for BTC, ETH, ANT and one open idea.' });
+  const symbol = clean(input.symbol, 15).toUpperCase().replace(/\s+/g, '');
+  const market = IDEA_MARKETS.find(m => m.toLowerCase() === clean(input.market, 12).toLowerCase()) || '';
+  if (asset === PREP_IDEA && !/^[A-Z0-9!.\/-]{1,15}$/.test(symbol)) errors.push({ field: 'symbol', message: 'Type the asset, e.g. SOL, XAUUSD or NVDA.' });
   const pt = clean(input.pro_trend, 10).toLowerCase();
   if (!['', 'long', 'short', 'none'].includes(pt)) errors.push({ field: 'pro_trend', message: 'Pick long, short or none.' });
   const setupsIn = Array.isArray(input.setups) ? input.setups as Record<string, unknown>[] : [];
@@ -84,6 +94,7 @@ export function validatePrep(input: Record<string, unknown>):
     swing_lows: parseLevels(input.swing_lows, 'swing_lows', errors),
     setups,
     notes: clean(input.notes, 600),
+    ...(asset === PREP_IDEA ? { symbol, market: market || 'Crypto' } : {}),
   };
   return errors.length ? { ok: false, errors } : { ok: true, week_start, asset, data };
 }
@@ -121,7 +132,7 @@ export function monthlyOpen(bars: { date: string; open: number | string }[], now
 }
 
 export interface PrepAuto {
-  asset: PrepAsset;
+  asset: PrepKey;
   day: string | null; close: number | null;
   daily: { state: string; confirmed: string | null; pending: string; ema12: number; ema21: number; ema50: number; ema200: number } | null;
   weekly: { week: string; close: number; ema12: number; ema21: number; side: string } | null;
@@ -133,7 +144,7 @@ export interface PrepAuto {
 }
 
 /** Build the automatic part from the last rule snapshot and the prep extras (weekly EMAs, monthly open). */
-export function buildAuto(asset: PrepAsset, rules: Record<string, unknown[]> | null | undefined,
+export function buildAuto(asset: PrepKey, rules: Record<string, unknown[]> | null | undefined,
   extra: { weekly?: PrepAuto['weekly']; monthly_open?: PrepAuto['monthly_open'] } | null | undefined,
   watchLevels: string | null | undefined): PrepAuto {
   const ct = (rules?.crypto_trend as Record<string, never>[] | undefined)?.find(x => x.asset === asset) as Record<string, any> | undefined;
@@ -147,7 +158,7 @@ export function buildAuto(asset: PrepAsset, rules: Record<string, unknown[]> | n
   const range = rw ? { low: rw.range_low, mid: rw.mid, high: rw.range_high, position: rw.position, zone: rw.zone,
     watch: String(watchLevels || '').split(';').map(Number).filter(n => n > 0) } : null;
   // Pro-trend suggestion from where price sits in Marc's range (range mode), with the biases as context.
-  let pro: PrepAuto['pro_trend'] = { dir: 'none', why: 'No range levels yet.' };
+  let pro: PrepAuto['pro_trend'] = { dir: 'none', why: asset === PREP_IDEA ? 'No automatic data for this asset: the tier suggestion counts only your zones and swings.' : 'No range levels yet.' };
   if (range) {
     const p = range.position;
     if (p < 0) pro = { dir: 'none', why: 'Below the range: longs only after a reclaim of the range low.' };

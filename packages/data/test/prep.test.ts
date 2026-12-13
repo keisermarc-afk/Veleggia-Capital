@@ -65,3 +65,22 @@ describe('weekly prep', () => {
     expect(suggestTier({ dir: 'long', level: 61500, tier: '', note: '' }, d, au).matches).toEqual(['daily EMA12 61,500']);
   });
 });
+
+describe('open prep slot (13 Dec 2026)', () => {
+  it('needs a symbol, keeps the market, and suggests tiers from Marc\'s own zones and swings only', async () => {
+    const { validatePrep, buildAuto, suggestTier } = await import('../src');
+    const bad = validatePrep({ week_start: '2026-12-14', asset: 'idea', setups: [] });
+    expect(bad.ok ? [] : bad.errors.map(e => e.field)).toEqual(['symbol']);
+    const v = validatePrep({ week_start: '2026-12-14', asset: 'IDEA', symbol: ' sol ', market: 'crypto', demand: '118-122', swing_lows: '120.5',
+      setups: [{ dir: 'long', level: '120', tier: 'B', note: 'demand retest' }] });
+    expect(v.ok).toBe(true);
+    if (!v.ok) return;
+    expect(v.data).toMatchObject({ symbol: 'SOL', market: 'Crypto' });
+    const auto = buildAuto('IDEA', null, null, null);
+    expect(auto.range).toBeNull();
+    expect(suggestTier(v.data.setups[0], v.data, auto)).toEqual({ tier: 'B', matches: ['swing low 120.5', 'demand 118-122'] });
+    // BTC prep has no symbol field.
+    const btc = validatePrep({ week_start: '2026-12-14', asset: 'BTC', symbol: 'X', setups: [] });
+    expect(btc.ok && btc.data.symbol).toBeFalsy();
+  });
+});
