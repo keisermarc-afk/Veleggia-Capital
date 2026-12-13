@@ -34,7 +34,7 @@ export interface EngineInput extends RuleInputs {
   ohlc_extra?: Record<string, unknown[]>;
 }
 
-const RANGE_NAME: Record<string, string> = { BTC: 'BTC', ETH: 'ETH', SPX: 'ES (S&P)', NDX: 'NQ (est.)', INJ: 'INJ' };
+const RANGE_NAME: Record<string, string> = { BTC: 'BTC', ETH: 'ETH', SPX: 'ES (S&P)', NDX: 'NQ (est.)', INJ: 'INJ', ANT: 'ANT' };
 const dec = (asset: string) => asset === 'BTC' || asset === 'NAS100' || asset === 'NDX' ? 0 : asset === 'INJ' ? 3 : 2;
 const n = (v: number, d: number) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = (x: number) => (x >= 0 ? '+' : '') + (x * 100).toFixed(1) + '%';

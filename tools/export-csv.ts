@@ -8,7 +8,8 @@ import { createHash } from 'node:crypto';
 import { toCsv, sortLevels, onchainCsvRows, LEVEL_COLUMNS, PLAN_COLUMNS, ONCHAIN_COLUMNS, type LevelRow } from '../packages/data/src';
 
 const rows = (f: string) => (JSON.parse(readFileSync(f, 'utf8'))[0]?.results ?? []) as Record<string, string>[];
-const levels = toCsv(LEVEL_COLUMNS, sortLevels(rows(process.argv[2]) as LevelRow[]));
+// ANT (13 Dec 2026) lives in the app only: the dashboard's range calc knows BTC, ETH, SPX, NDX and INJ.
+const levels = toCsv(LEVEL_COLUMNS, sortLevels((rows(process.argv[2]) as LevelRow[]).filter(r => r.asset !== 'ANT')));
 const plan = toCsv(PLAN_COLUMNS, rows(process.argv[3]).map(({ pos: _p, ...r }) => r));
 const onchain = process.argv[5] ? toCsv(ONCHAIN_COLUMNS, onchainCsvRows(rows(process.argv[5]))) : null;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');

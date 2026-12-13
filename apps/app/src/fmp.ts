@@ -46,7 +46,8 @@ export async function fetchMarketData(rawKey: string, now: Date, hourlyFor: stri
     light('BTCUSD'), light('ETHUSD'), light('^GSPC'), light('QQQ'),
     fullBars('BTCUSD'), fullBars('ETHUSD'), fullBars('ESUSD'), fullBars('QQQ'), fullBars('^GSPC'),
     ...hourlyFor.map(a => get(base, key, 'historical-chart/1hour', { symbol: a + 'USD', from: hrs })),
-    ...extraFor.map(a => fullBars(a + 'USD')),
+    // Extra range markets: crypto pairs (INJ -> INJUSD); ANT (13 Dec 2026) is the Anthropic stock on Nasdaq, symbol ANT.
+    ...extraFor.map(a => fullBars(a === 'ANT' ? 'ANT' : a + 'USD')),
   ]);
   const hourly: Record<string, never[]> = {};
   hourlyFor.forEach((a, i) => { hourly[a] = hourlyRows[i] as never[]; });

@@ -19,6 +19,7 @@
     { id: 'SPX', label: 'ES (S&P)', sub: 'ES1! futures levels' },
     { id: 'NDX', label: 'NQ (est.)', sub: 'NQ1! futures levels' },
     { id: 'INJ', label: 'INJ', sub: 'Injective' },
+    { id: 'ANT', label: 'ANT', sub: 'Anthropic (Nasdaq stock; daily alerts)' },
   ];
   const SECTIONS = [
     { id: 'headline', title: 'Headline', hint: 'The week in one or two sentences', max: 1 },

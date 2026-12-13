@@ -31,7 +31,8 @@ export async function runCheck(env: Env, now: Date, opts: { send: boolean; origi
     // Hourly bars for every crypto range (4H sweeps, 4H triggers).
     const hourlyFor = levels.filter(l => l.asset === 'BTC' || l.asset === 'ETH' || l.asset === 'INJ').map(l => l.asset);
     // Extra crypto range markets (INJ, 15 Nov 2026): daily bars only for the range checks; no EMA rules.
-    const extraFor = levels.filter(l => l.asset === 'INJ').map(l => l.asset);
+    // ANT (13 Dec 2026): Anthropic stock, daily range and watch-level alerts only (a bar counts once its UTC day is over).
+    const extraFor = levels.filter(l => l.asset === 'INJ' || l.asset === 'ANT').map(l => l.asset);
     const market = await fetchMarketData(env.FMP_API_KEY || '', now, hourlyFor, env.DEV_FMP_BASE_URL || undefined, extraFor);
     const prev = await kvGet<AlertState>(db, 'alert_state');
     const { alerts: ruleAlerts, state, rules } = runEngine(prev, { ...market, range_levels: levels, weekly_plan: plan } as never, now);
