@@ -67,7 +67,9 @@ export async function runCheck(env: Env, now: Date, opts: { send: boolean; origi
     const extra: Record<string, unknown> = { at: now.toISOString() };
     for (const a of PREP_ASSETS) {
       const lc = a.toLowerCase();
-      extra[a] = { weekly: weeklyEmas(m[lc + '_daily'] || [], now), monthly_open: monthlyOpen(m['ohlc_' + lc] || [], now) };
+      // ANT (13 Dec 2026): monthly open from its daily bars; too little history for weekly EMAs yet.
+      const ex = (market as unknown as { ohlc_extra?: Record<string, never[]> }).ohlc_extra?.[a] || [];
+      extra[a] = { weekly: weeklyEmas(m[lc + '_daily'] || [], now), monthly_open: monthlyOpen(m['ohlc_' + lc] || ex, now) };
     }
     await kvSet(db, 'prep_extra', extra);
     // Latest BTC hourly close (New York time from FMP), for the on-chain levels panel (4 Dec 2026).

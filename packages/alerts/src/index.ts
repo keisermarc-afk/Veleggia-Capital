@@ -253,6 +253,8 @@ export function runEngine(prev: AlertState | null, inp: EngineInput, now: Date):
     }
   }
   state.seen = state.seen.slice(-MAX_SEEN);
+  // Extra range markets' range calc (INJ, ANT), kept beside the dashboard calcs for the weekly prep (13 Dec 2026).
+  (rules as Record<string, unknown>).range_watch_extra = extraRw;
   return { alerts, state, rules };
 
   function weekly(a: string, ew: EquityWeekly, p: IndexState) {

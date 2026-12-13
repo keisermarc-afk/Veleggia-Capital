@@ -8,7 +8,7 @@
 import { normNumber, type FieldError } from './levels';
 
 /** Markets with a prep sheet. Start with BTC and ETH (the swing build); add more later. */
-export const PREP_ASSETS = ['BTC', 'ETH'] as const;
+export const PREP_ASSETS = ['BTC', 'ETH', 'ANT'] as const;
 export type PrepAsset = (typeof PREP_ASSETS)[number];
 
 export type Dir = 'long' | 'short';
@@ -61,7 +61,7 @@ export function validatePrep(input: Record<string, unknown>):
   const week_start = clean(input.week_start, 10);
   if (!isMonday(week_start)) errors.push({ field: 'week_start', message: 'Pick the Monday the week starts on.' });
   const asset = clean(input.asset, 5).toUpperCase() as PrepAsset;
-  if (!PREP_ASSETS.includes(asset)) errors.push({ field: 'asset', message: 'Prep is set up for BTC and ETH.' });
+  if (!PREP_ASSETS.includes(asset)) errors.push({ field: 'asset', message: 'Prep is set up for BTC, ETH and ANT.' });
   const pt = clean(input.pro_trend, 10).toLowerCase();
   if (!['', 'long', 'short', 'none'].includes(pt)) errors.push({ field: 'pro_trend', message: 'Pick long, short or none.' });
   const setupsIn = Array.isArray(input.setups) ? input.setups as Record<string, unknown>[] : [];
@@ -138,7 +138,9 @@ export function buildAuto(asset: PrepAsset, rules: Record<string, unknown[]> | n
   watchLevels: string | null | undefined): PrepAuto {
   const ct = (rules?.crypto_trend as Record<string, never>[] | undefined)?.find(x => x.asset === asset) as Record<string, any> | undefined;
   const mc = (rules?.macro_cycle as Record<string, never>[] | undefined)?.find(x => x.asset === asset) as Record<string, any> | undefined;
-  const rw = (rules?.range_watch as Record<string, never>[] | undefined)?.find(x => x.asset === asset) as Record<string, any> | undefined;
+  // Range markets outside the dashboard calcs (INJ, ANT) come from range_watch_extra (13 Dec 2026).
+  const rw = ((rules?.range_watch as Record<string, never>[] | undefined)?.find(x => x.asset === asset)
+    ?? (rules?.range_watch_extra as Record<string, never>[] | undefined)?.find(x => x.asset === asset)) as Record<string, any> | undefined;
   const weekly = extra?.weekly ?? null;
   const dailyBias = !ct?.confirmed ? '—' : ct.confirmed === 'Bullish' ? 'Bullish' : ct.confirmed === 'Bearish' ? 'Bearish' : 'Neutral';
   const weeklyBias = !weekly ? '—' : weekly.side === 'above both' ? 'Bullish' : weekly.side === 'below both' ? 'Bearish' : 'Neutral';

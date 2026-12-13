@@ -777,7 +777,7 @@
   }
 
   // ---------- weekly prep (30 Nov 2026) ----------
-  const PREP_ASSETS = ['BTC', 'ETH'];
+  const PREP_ASSETS = ['BTC', 'ETH', 'ANT'];
   const prepWs = $('#prep-week-start');
   let prepLoaded = false;
   const px = (a, v) => v == null || v === '' || isNaN(v) ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: Number(v) >= 10000 ? 0 : Number(v) >= 100 ? 2 : 3 });
