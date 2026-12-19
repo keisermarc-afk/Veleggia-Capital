@@ -759,20 +759,28 @@
         title: r.title, sub: shortRisk(r.risk_class), more: [['Trigger', r.trigger], ['Stop', r.stop], ['Target', r.target], ['Risk', r.risk_class], ['Note', r.note]] });
     }
     for (const it of items) { const pr = it.key ? priceOf(it.key) : null; it.dist = pr != null && it.level ? (it.level / pr - 1) * 100 : null; }
-    items.sort((a, b) => (a.dist == null) - (b.dist == null) || Math.abs(a.dist ?? 0) - Math.abs(b.dist ?? 0));
+    // 20 Dec 2026 (Marc): your setups first, then Claude's; each in asset order (BTC, ETH, ES, NQ, INJ, ANT, then
+    // any other asset), and by distance from price within an asset.
+    const order = (it) => { const i = ASSETS.findIndex(a => a.id === it.key); return i < 0 ? ASSETS.length : i; };
+    const sorted = (src) => items.filter(it => it.src === src).sort((a, b) => order(a) - order(b) || String(a.asset).localeCompare(String(b.asset))
+      || (a.dist == null) - (b.dist == null) || Math.abs(a.dist ?? 0) - Math.abs(b.dist ?? 0));
+    const wk = prep ? `Week ${isoWeek(prep.week_start)}` : '';
+    const group = (title, hint, rows, empty) => {
     const list = mk('div', { class: 'tl' });
-    for (const it of items) {
+    for (const it of rows) {
       const det = mk('details', { class: 'trow-d' },
         mk('summary', { class: 'trow' },
           mk('div', { class: 'tr-id' }, it.asset ? mk('span', { class: 'tr-asset', text: it.asset }) : null, mk('span', { class: 'pill ' + (it.dir === 'short' ? 'short' : 'long'), text: it.dir === 'short' ? 'SHORT' : 'LONG' })),
-          mk('div', { class: 'tr-mid' }, mk('span', { text: it.title }), mk('span', { class: 'muted', text: [it.src === 'You' ? 'yours' : 'Claude', it.tier ? 'tier ' + it.tier : '', it.sub || ''].filter(Boolean).join(' · ') })),
+          mk('div', { class: 'tr-mid' }, mk('span', { text: it.title }), mk('span', { class: 'muted', text: [it.tier ? 'tier ' + it.tier : '', it.sub || ''].filter(Boolean).join(' · ') })),
           mk('div', { class: 'tr-res' }, mk('b', { text: it.level ? px(it.key, it.level) : '—' }), mk('span', { class: 'muted', text: it.dist == null ? '' : `${it.dist > 0 ? '+' : ''}${it.dist.toFixed(1)}%` }))),
         mk('div', { class: 'trow-more' }, ...it.more.filter(([, v]) => v).map(([k, v]) => mk('p', {}, mk('b', { text: k + ' ' }), v))));
       list.append(det);
     }
-    if (!items.length) list.append(mk('div', { class: 'tl-empty', text: 'No setups this week. Add yours under Plan, Prep.' }));
-    const wk = prep ? `Week ${isoWeek(prep.week_start)}` : '';
-    box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'This week' }), mk('span', { class: 'muted', text: `${wk} · nearest first · tap for details` })), list));
+    if (!rows.length) list.append(mk('div', { class: 'tl-empty', text: empty }));
+    box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: title }), mk('span', { class: 'muted', text: hint })), list));
+    };
+    group('My setups', `${wk} · from your prep · tap for details`, sorted('You'), 'No setups in your prep this week. Add them under Plan, Prep.');
+    group("Claude's setups", 'from the weekly plan · tap for trigger, stop, target', sorted('Claude'), 'No setups in the weekly plan.');
     const d = mk('details', { class: 'fold' }, mk('summary', {}, mk('span', { text: 'Rules of thumb' })));
     const ul = mk('ul', { class: 'pv-ul' }); RULES.forEach(r => ul.append(mk('li', { text: r }))); d.append(ul);
     box.append(d);
