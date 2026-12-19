@@ -820,13 +820,8 @@
     $('#vl-note').textContent = note;
   }
 
-  // Levels tab, folded BTC value levels (20 Dec 2026): built the first time the section is opened.
-  $('#fold-vl').addEventListener('toggle', () => {
-    if (!$('#fold-vl').open) return;
-    const holder = $('#vl-box');
-    if (!holder.firstChild) { const vl = mk('div', { class: 'vl' }); holder.append(mk('p', { class: 'muted', id: 'vl-note', text: 'Loading…' }), vl); loadValueLevels(vl); }
-  });
-  $('#sum-vl').textContent = 'on-chain';
+  // BTC value levels: shown on the dashboard only, next to the Wyckoff panel (20 Dec 2026: app and dashboard
+  // no longer show the same things). loadValueLevels stays for a possible return.
 
   // ---------- weekly prep (30 Nov 2026) ----------
   const PREP_ASSETS = ['BTC', 'ETH', 'ANT'];
