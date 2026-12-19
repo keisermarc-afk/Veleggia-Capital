@@ -34,6 +34,7 @@
   const fmtTime = (d) => d ? new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' }) : '—';
   const addDays = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   const mondayOf = (day) => addDays(day, -((new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7));
+  const zurichDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
   const isoWeek = (day) => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + 3); const f = new Date(Date.UTC(d.getUTCFullYear(), 0, 4)); return 1 + Math.round(((d - f) / 864e5 - 3 + ((f.getUTCDay() + 6) % 7)) / 7); };
 
   // ---------- server ----------
@@ -54,9 +55,15 @@
   }
 
   // ---------- tabs ----------
+  // 20 Dec 2026: five tabs (Today, Setups, Journal, Levels, Plan) plus a ⋯ menu for Alerts and History; Prep sits
+  // inside Plan (switches This week / Prep / Edit plan).
   const tabs = document.querySelectorAll('.tabs button');
+  const moreBtn = $('.tabs [data-tab="more"]'), moreMenu = $('#more-menu');
+  const markSeg = (which) => document.querySelectorAll('.plan-seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.seg === which)));
   function show(tab) {
-    tabs.forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+    const navTab = tab === 'prep' ? 'plan' : tab === 'alerts' || tab === 'history' ? 'more' : tab;
+    tabs.forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === navTab)));
+    moreMenu.hidden = true; moreBtn.setAttribute('aria-expanded', 'false');
     document.querySelectorAll('.tab').forEach(s => { s.hidden = s.id !== 'tab-' + tab; });
     try { localStorage.setItem('afk.tab', tab); } catch { /* storage may be blocked */ }
     if (tab === 'history') loadHistory();
@@ -64,10 +71,22 @@
     if (tab === 'daily') loadDaily();
     if (tab === 'setups') loadSetups();
     if (tab === 'journal') loadJournal();
-    if (tab === 'levels') { loadMacro().then(loadTrendlines); }
-    if (tab === 'prep') { if (plan.rows.length || prepLoaded) loadPrep(); else loadPlan().then(loadPrep); }
+    if (tab === 'levels') { loadLevels(); loadMacro().then(loadTrendlines); }
+    if (tab === 'plan') { planEditor(false); markSeg('week'); }
+    if (tab === 'prep') { markSeg('prep'); if (plan.rows.length || prepLoaded) loadPrep(); else loadPlan().then(loadPrep); }
   }
-  tabs.forEach(b => b.addEventListener('click', () => show(b.dataset.tab)));
+  function planSeg(which) {
+    if (which === 'prep') { show('prep'); return; }
+    show('plan');
+    if (which === 'edit') { planEditor(true); markSeg('edit'); }
+  }
+  tabs.forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.tab !== 'more') { show(b.dataset.tab); return; }
+    moreMenu.hidden = !moreMenu.hidden; moreBtn.setAttribute('aria-expanded', String(!moreMenu.hidden));
+  }));
+  moreMenu.querySelectorAll('button').forEach(b => b.addEventListener('click', () => show(b.dataset.go)));
+  document.addEventListener('click', (e) => { if (!moreMenu.hidden && !moreMenu.contains(e.target) && e.target !== moreBtn) { moreMenu.hidden = true; moreBtn.setAttribute('aria-expanded', 'false'); } });
+  document.querySelectorAll('.plan-seg button').forEach(b => b.addEventListener('click', () => planSeg(b.dataset.seg)));
 
   // ---------- form field helper ----------
   function field(label, name, value, opts = {}) {
@@ -90,11 +109,33 @@
   }
 
   // ---------- levels ----------
+  // 20 Dec 2026: one compact row per market (low / mid / high, where price is); tap a row to open its edit form.
+  const LV = { rows: [], positions: [], open: null };
   async function loadLevels() {
-    const box = $('#level-cards'); box.textContent = '';
-    let rows = [];
-    try { rows = (await api('/api/levels')).rows; } catch (e) { banner(e.message); return; }
-    for (const a of ASSETS) box.append(levelCard(a, rows.find(r => r.asset === a.id) || { asset: a.id }));
+    try { const r = await api('/api/levels'); LV.rows = r.rows; LV.positions = r.positions || []; } catch (e) { banner(e.message); return; }
+    renderLevelList();
+  }
+  const priceOf = (asset) => MACRO.prices[asset]?.close ?? LV.positions.find(p => p.asset === asset)?.close ?? null;
+  function renderLevelList() {
+    const box = $('#level-list'); box.textContent = '';
+    for (const a of ASSETS) {
+      const r = LV.rows.find(x => x.asset === a.id) || { asset: a.id };
+      const p = LV.positions.find(x => x.asset === a.id);
+      const has = r.range_high && r.range_low;
+      const pos = p && p.position != null ? Number(p.position) : null;
+      const bar = mk('div', { class: 'mbar lv-bar' });
+      if (has && r.mid) bar.append(mk('span', { class: 'mbar-mid', style: `left:${((r.mid - r.range_low) / (r.range_high - r.range_low)) * 100}%` }));
+      if (pos != null) bar.append(mk('span', { class: 'mbar-dot' + (pos < 0 || pos > 1 ? ' out' : ''), style: `left:${Math.max(0, Math.min(1, pos)) * 100}%` }));
+      const det = mk('details', { class: 'trow-d lv' });
+      if (LV.open === a.id) det.open = true;
+      det.addEventListener('toggle', () => { if (det.open) LV.open = a.id; else if (LV.open === a.id) LV.open = null; });
+      det.append(mk('summary', { class: 'trow' },
+        mk('div', { class: 'tr-id' }, mk('span', { class: 'tr-asset', text: a.label })),
+        mk('div', { class: 'tr-mid' }, mk('span', { class: 'lv-nums', text: has ? `${px(a.id, r.range_low)} · ${r.mid ? px(a.id, r.mid) : 'no mid'} · ${px(a.id, r.range_high)}` : 'No range yet' }), has ? bar : null),
+        mk('div', { class: 'tr-res' }, mk('b', { text: p && p.close != null ? px(a.id, p.close) : '—' }), mk('span', { class: 'muted', text: p ? String(p.zone || '') : '' }))),
+        mk('div', { class: 'lv-edit' }, levelCard(a, r)));
+      box.append(det);
+    }
   }
   function levelCard(a, r) {
     const form = mk('form', { class: 'card', novalidate: '' });
@@ -125,7 +166,7 @@
         const { row } = await api('/api/levels/' + a.id, { method: 'PUT', body: JSON.stringify(body) });
         showErrors(form, []);
         setOn.textContent = 'set ' + fmtDate(row.set_on); when.textContent = 'Saved ' + fmtTime(row.updated_at);
-        banner(a.label + ' levels saved.', true);
+        banner(a.label + ' levels saved.', true); loadLevels();
       } catch (e) { showErrors(form, e.errors); banner(e.message); }
       finally { save.disabled = false; }
     });
@@ -147,7 +188,6 @@
     wsInput.value = plan.rows[0]?.week_start || mondayOf(today);
     updateWeekLabel();
     $('#plan-saved').textContent = plan.saved_at ? `Saved ${fmtTime(plan.saved_at)} · written ${fmtDate(plan.rows[0]?.written)}` : 'No plan saved yet.';
-    if (plan.rows[0] && plan.rows[0].week_end < today) banner('This plan is for a week that has ended. Start next week from it, or write a new one.');
     renderPlan();
     renderPlanView();
   }
@@ -158,27 +198,23 @@
   function renderPlanView() {
     const box = $('#plan-view'); box.textContent = '';
     const rows = plan.rows, ws = rows[0]?.week_start;
-    $('#plan-view-week').textContent = ws ? `Week ${isoWeek(ws)} · ${fmtDate(ws)} to ${fmtDate(addDays(ws, 6))} · written ${fmtDate(rows[0].written)}` : 'No plan yet';
+    const ended = rows[0] && rows[0].week_end < zurichDay();
+    $('#plan-view-week').textContent = ws ? `Week ${isoWeek(ws)} · ${fmtDate(ws)} to ${fmtDate(addDays(ws, 6))}` + (ended ? ' · this week has ended' : ` · written ${fmtDate(rows[0].written)}`) : 'No plan yet';
     if (!rows.length) { box.append(mk('p', { class: 'muted', text: 'No plan saved yet. Open the editor to write one.' })); return; }
     const by = (s) => rows.filter(r => r.section === s);
     const head = by('headline')[0];
     if (head) box.append(mk('div', { class: 'card pv-head' }, mk('p', { text: head.title })));
     const sec = (title, hint, body) => box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: title }), hint ? mk('span', { class: 'muted', text: hint }) : null), body));
-    const longs = by('long'), shorts = by('short');
-    sec('Setups', '', mk('div', { class: 'pv-line' }, mk('span', { text: `${longs.length} long${longs.length === 1 ? '' : 's'}, ${shorts.length} short idea${shorts.length === 1 ? '' : 's'}: ` + [...new Set(longs.map(r => (ASSETS.find(a => a.id === r.asset) || {}).label || r.asset))].join(', ') + '.' }),
-      mk('button', { class: 'small', type: 'button', text: 'Open Set Ups', onclick: () => show('setups') })));
-    // Your prep setups for the plan's week (13 Dec 2026), including the open idea.
-    const mine = mk('div', { class: 'pv-list' });
-    box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'Your prep setups' }), mk('span', { class: 'muted', text: 'from the Prep tab' })), mine));
+    // 20 Dec 2026: setups (Claude's plan rows and your prep, the open idea included) are listed on the Setups tab;
+    // here one line with the count.
+    const nPlan = by('long').length + by('short').length;
+    const setupLine = mk('span', { text: `${nPlan} from the plan` });
+    sec('Setups', '', mk('div', { class: 'pv-line' }, setupLine, mk('button', { class: 'small', type: 'button', text: 'Open Setups', onclick: () => show('setups') })));
     api('/api/prep?week=' + ws).then(r => {
-      let n = 0;
-      for (const m of r.markets) for (const s of (m.data?.setups || [])) {
-        n++;
-        mine.append(mk('div', { class: 'pv-row' }, mk('b', { text: (m.asset === 'IDEA' ? (m.data.symbol || 'Idea') : m.asset) + ' ' + s.dir }),
-          mk('span', { text: `${mpx(s.level)}${s.tier ? ' · tier ' + s.tier : ''}${s.note ? ' · ' + s.note : ''}` })));
-      }
-      if (!n) mine.append(mk('div', { class: 'pv-row' }, mk('span', { class: 'muted', text: 'No prep setups for this week yet.' })));
-    }).catch(() => mine.append(mk('div', { class: 'pv-row' }, mk('span', { class: 'muted', text: 'Prep could not be loaded.' }))));
+      const mine = r.markets.reduce((n, m) => n + (m.data?.setups || []).length, 0);
+      const names = r.markets.filter(m => (m.data?.setups || []).length).map(m => m.asset === 'IDEA' ? (m.data.symbol || 'Idea') : m.asset);
+      setupLine.textContent = `${nPlan} from the plan, ${mine} from your prep${names.length ? ' (' + names.join(', ') + ')' : ''}.`;
+    }).catch(() => {});
     const ex = mk('div', { class: 'pv-list' });
     by('exit').forEach(r => ex.append(mk('div', { class: 'pv-row' }, mk('b', { text: (ASSETS.find(a => a.id === r.asset) || {}).label || r.asset }), mk('span', { text: r.title }))));
     if (by('exit').length) sec('Positions and exits', '', ex);
@@ -193,8 +229,7 @@
     }
   }
   const planEditor = (on) => { $('#plan-edit').hidden = !on; $('#plan-view').hidden = on; $('#plan-viewbar').hidden = on; };
-  $('#plan-edit-open').addEventListener('click', () => planEditor(true));
-  $('#plan-edit-close').addEventListener('click', async () => { planEditor(false); await loadPlan(); });
+  $('#plan-edit-close').addEventListener('click', async () => { planSeg('week'); await loadPlan(); });
 
   function renderPlan() {
     const box = $('#plan-sections'); box.textContent = '';
@@ -339,6 +374,12 @@
     if (MACRO.editing === '__new') cards.append(macroForm({ asset: '', timeframe: '1M', range_high: '', mid: '', range_low: '', levels: '', note: '' }));
     box.append(mk('div', { class: 'sec-head' }, mk('h2', { text: 'Macro ranges' }), mk('span', { class: 'muted', text: 'context only, no alerts' }),
       mk('button', { class: 'small', type: 'button', text: 'Add', onclick: () => { MACRO.editing = '__new'; renderMacro(); } })), cards);
+    // One-line summary on the folded section (20 Dec 2026).
+    $('#sum-macro').textContent = MACRO.rows.map(r => {
+      const pr = MACRO.prices[r.asset]?.close, hi = +r.range_high, lo = +r.range_low;
+      const name = r.asset === 'ETHBTC' ? 'ETH/BTC' : r.asset;
+      return pr == null ? name : pr < lo ? `${name} below` : pr > hi ? `${name} above` : `${name} ${Math.round((pr - lo) / (hi - lo) * 100)}%`;
+    }).join(' · ');
   }
   // ETH/BTC directional guide (6 Dec 2026): the tilt from the last monthly close, the live ratio against the two levels.
   function tiltBox(eb) {
@@ -385,6 +426,8 @@
   }
   function renderTrendlines() {
     const box = $('#trendlines'); box.textContent = '';
+    const watching = TL.rows.filter(l => l.status !== 'broken');
+    $('#sum-trend').textContent = watching.length ? watching.map(l => `${l.asset} ${tlFmt(lineAt(l, Date.now()))}`).join(' · ') : TL.rows.length ? 'all broken' : 'none';
     box.append(mk('div', { class: 'sec-head' }, mk('h2', { text: 'Trendline alerts' }), mk('span', { class: 'muted', text: 'alert once on the first daily close through the line' }),
       mk('button', { class: 'small', type: 'button', text: 'Add', onclick: () => { TL.adding = true; renderTrendlines(); } })));
     const list = mk('div', { class: 'tl' });
@@ -474,30 +517,18 @@
     const open = J.rows.filter(t => t.exit == null), s = statsT(J.rows);
     const openRisk = open.map(t => calcT(t).risk_usd).filter(v => v != null).reduce((a, b) => a + b, 0);
     const locked = open.map(t => calcT(t).locked_usd).filter(v => v != null).reduce((a, b) => a + b, 0);
-    const tiles = mk('div', { class: 'tiles' });
-    const tile = (k, v, sub, cls) => tiles.append(mk('div', { class: 'tile' }, mk('div', { class: 'k', text: k }), mk('div', { class: 'v ' + (cls || ''), text: v }), sub ? mk('div', { class: 's', text: sub }) : null));
-    tile('Closed trades', String(s.n), `${open.length} open`);
-    tile('Win rate', s.win == null ? '—' : Math.round(s.win * 100) + '%');
-    tile('Average R', fmtR(s.avg), 'expectancy per trade', toneOf(s.avg));
-    tile('Profit factor', s.pf == null ? '—' : s.pf === Infinity ? 'all wins' : s.pf.toFixed(2), '', s.pf == null ? '' : s.pf >= 1 ? 'ok' : 'bad');
-    tile('Sharpe ratio', s.sharpe == null ? '—' : s.sharpe.toFixed(2),
-      s.sharpe == null ? 'needs 2 closed trades' : s.sharpeAnn != null ? `per trade · ${s.sharpeAnn.toFixed(2)} annualised` : 'per trade · annualised after 90 days',
-      s.withR < 30 ? 'thin' : toneOf(s.sharpe));
-    tile('Total', s.withR ? fmtR(s.total) : '—', '', toneOf(s.total));
-    tile('Worst drawdown', s.withR ? fmtR(s.dd) : '—', 'peak to trough', s.dd < 0 ? 'bad' : '');
+    // 20 Dec 2026: four tiles up front; the other statistics, the account size and the CSV export are folded.
+    const mkTiles = () => mk('div', { class: 'tiles' });
+    const tile = (tiles, k, v, sub, cls) => tiles.append(mk('div', { class: 'tile' }, mk('div', { class: 'k', text: k }), mk('div', { class: 'v ' + (cls || ''), text: v }), sub ? mk('div', { class: 's', text: sub }) : null));
     const pct = J.account ? openRisk / J.account : null;
-    tile('Open risk', openRisk ? fmtN(openRisk, 0) + ' USD' : open.length ? '0 USD' : '—', locked ? `${fmtN(locked, 0)} USD locked in by stops in profit` + (openRisk && pct != null ? ` · ${(pct * 100).toFixed(1)}% at risk` : '') : !open.length ? 'no open positions' : pct == null ? 'set your account size' : (pct * 100).toFixed(1) + '% of the account', pct != null && pct > 0.05 ? 'bad' : '');
-    box.append(tiles);
-
-    const acct = mk('input', { type: 'text', inputmode: 'decimal', placeholder: 'e.g. 1800', 'aria-label': 'Account size in USD' }); acct.value = J.account ?? '';
-    const saveAcct = async () => { try { const r = await api('/api/journal/settings', { method: 'PUT', body: JSON.stringify({ account_usd: acct.value }) }); J.account = r.account_usd; renderJournal(); } catch (e) { banner(e.message); } };
-    acct.addEventListener('change', saveAcct);
-    box.append(mk('div', { class: 'plan-head j-bar' },
-      mk('label', { class: 'f' }, 'Account size (USD)', acct),
-      mk('div', { class: 'plan-actions' },
-        mk('a', { href: '/api/export/trades.csv', class: 'muted', text: 'Export CSV' }),
-        mk('button', { class: 'primary', type: 'button', text: 'New trade', onclick: () => { J.editing = {}; renderJournal(); setTimeout(() => $('#j-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); } }))));
-    if (pct != null && pct > 0.05) box.append(mk('div', { class: 'banner', text: `Open risk is ${(pct * 100).toFixed(0)}% of the account. If every open stop is hit, that is the loss. Your framework risks 1 to 2.5% per trade.` }));
+    const top = mkTiles();
+    tile(top, 'Win rate', s.win == null ? '—' : Math.round(s.win * 100) + '%', `${s.n} closed · ${open.length} open`);
+    tile(top, 'Average R', fmtR(s.avg), 'per trade', toneOf(s.avg));
+    tile(top, 'Total', s.withR ? fmtR(s.total) : '—', '', toneOf(s.total));
+    tile(top, 'Open risk', openRisk ? fmtN(openRisk, 0) + ' USD' : open.length ? '0 USD' : '—', locked ? `${fmtN(locked, 0)} USD locked in` : !open.length ? 'no open positions' : pct == null ? 'set your account size' : (pct * 100).toFixed(1) + '% of the account', pct != null && pct > 0.05 ? 'bad' : '');
+    box.append(top);
+    box.append(mk('div', { class: 'j-actions' }, mk('button', { class: 'primary', type: 'button', text: 'New trade', onclick: () => { J.editing = {}; renderJournal(); setTimeout(() => $('#j-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); } })));
+    if (pct != null && pct > 0.05) box.append(mk('div', { class: 'banner', text: `Open risk is ${(pct * 100).toFixed(0)}% of the account. Your framework risks 1 to 2.5% per trade.` }));
 
     if (J.editing) box.append(tradeForm(J.editing));
 
@@ -525,7 +556,17 @@
     });
     if (!by.size) tb.append(mk('tr', {}, mk('td', { colspan: '6', class: 'muted', text: 'Fills in as trades close.' })));
     tbl.append(tb);
-    box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'Where is the edge?' }), mk('span', { class: 'muted', text: 'closed trades with a stop; under 30 trades is too few to judge' })), bar, mk('div', { class: 'tscroll' }, tbl)));
+    box.append(mk('details', { class: 'fold' }, mk('summary', {}, mk('span', { text: 'Where is the edge?' }), mk('span', { class: 'muted', text: 'results by group' })),
+      mk('p', { class: 'muted', text: 'Closed trades with a stop. Under 30 trades is too few to judge.' }), bar, mk('div', { class: 'tscroll' }, tbl)));
+    const more = mkTiles();
+    tile(more, 'Profit factor', s.pf == null ? '—' : s.pf === Infinity ? 'all wins' : s.pf.toFixed(2), '', s.pf == null ? '' : s.pf >= 1 ? 'ok' : 'bad');
+    tile(more, 'Sharpe ratio', s.sharpe == null ? '—' : s.sharpe.toFixed(2), s.sharpe == null ? 'needs 2 closed trades' : s.sharpeAnn != null ? `per trade · ${s.sharpeAnn.toFixed(2)} a year` : 'per trade', s.withR < 30 ? 'thin' : toneOf(s.sharpe));
+    tile(more, 'Worst drawdown', s.withR ? fmtR(s.dd) : '—', 'peak to trough', s.dd < 0 ? 'bad' : '');
+    tile(more, 'Closed trades', String(s.n), `${open.length} open`);
+    const acct = mk('input', { type: 'text', inputmode: 'decimal', placeholder: 'e.g. 1800', 'aria-label': 'Account size in USD' }); acct.value = J.account ?? '';
+    acct.addEventListener('change', async () => { try { const r = await api('/api/journal/settings', { method: 'PUT', body: JSON.stringify({ account_usd: acct.value }) }); J.account = r.account_usd; renderJournal(); } catch (e) { banner(e.message); } });
+    box.append(mk('details', { class: 'fold' }, mk('summary', {}, mk('span', { text: 'More statistics and settings' })), more,
+      mk('div', { class: 'plan-head j-bar' }, mk('label', { class: 'f' }, 'Account size (USD)', acct), mk('div', { class: 'plan-actions' }, mk('a', { href: '/api/export/trades.csv', class: 'muted', text: 'Export CSV' })))));
   }
 
   function tradeRow(t) {
@@ -552,6 +593,12 @@
     const beInput = mk('input', { type: 'checkbox', name: 'be' });
     beInput.checked = t.stop_now != null && t.entry != null && t.stop_now === t.entry;
     const beBox = mk('label', { class: 'f chk' }, beInput, mk('span', { text: 'Stop at entry (break-even)' }));
+    if (isNew) {
+      // The per-trade checklist (from the daily routine), shown where it is used. Not saved.
+      const ck = mk('div', { class: 'dl' });
+      DAILY.find(g => g.id === 'trade').items.filter(i => i[0] !== 't6').forEach(([, lead, rest]) => { const cb = mk('input', { type: 'checkbox' }); const row = mk('label', {}, cb, mk('span', {}, mk('b', { text: lead }), rest ? ' ' + rest : '')); cb.addEventListener('change', () => row.classList.toggle('done', cb.checked)); ck.append(row); });
+      form.append(mk('details', { class: 'fold', open: '' }, mk('summary', {}, mk('span', { text: 'Before you enter' }), mk('span', { class: 'muted', text: 'checklist, not saved' })), ck));
+    }
     form.append(mk('h3', {}, isNew ? 'New trade' : t.asset + ' ' + t.direction, mk('small', { text: isNew ? 'leave exit empty while it is open' : (t.exit == null ? 'open' : 'closed') + (t.align ? ' · ' + t.align : '') })));
     form.append(mk('div', { class: 'jgrid' },
       date('Opened', 'opened', t.opened || today), date('Closed', 'closed', t.closed),
@@ -609,11 +656,11 @@
     ] },
     { id: 'weekend', title: 'Weekend', saved: true, weekend: true, items: [
       ['w1', 'Send Claude your updated charts or levels.', 'They go into the app; the dashboard follows.'],
-      ['w2', 'Read the weekly review.', 'The new weekly plan shows in the Weekly plan tab and on the dashboard.'],
-      ['w3', 'Fill the Prep tab for BTC and ETH (about 5 min each):', 'zones, swings, your pro-trend call, up to 3 setups with a tier.'],
+      ['w2', 'Read the weekly review.', 'The new weekly plan shows under Plan and on the dashboard.'],
+      ['w3', 'Fill your prep (Plan, Prep) for BTC and ETH, about 5 min each:', 'zones, swings, your pro-trend call, up to 3 setups with a tier.'],
     ] },
     { id: 'trade', title: 'Before and after a trade', saved: false, items: [
-      ['t1', 'On the Set Ups tab:', 'the setup is one of yours or one of Claude\'s for this week.'],
+      ['t1', 'On the Setups tab:', 'the setup is one of yours or one of Claude\'s for this week.'],
       ['t2', 'Tier and pro-trend call:', 'against your call or the weekly bias means Setup Only size.'],
       ['t3', 'Trigger met on your chart,', 'not only in an alert.'],
       ['t4', 'Stop first, size from the stop.', 'BTC and ETH count as one bet.'],
@@ -631,8 +678,6 @@
     'No log, no edge: tag every trade by setup and tier, or the tiers can never be tested.',
     'No alerts for a long time? The Alerts tab shows the last check and any failure.',
   ];
-  let tradeTicks = new Set();
-  const zurichDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
 
   // Week for the Daily prep block: Monday to Friday this week; at the weekend the coming week if it is prepped already.
   let dpCache = null;
@@ -650,108 +695,87 @@
       return r;
     } catch { return null; }
   }
-  function dailyPrepBlock(r) {
-    const list = mk('div', { class: 'tl' });
-    let n = 0;
-    for (const m of r.markets) {
-      const price = MACRO.prices[m.asset]?.close ?? null;
-      (m.data?.setups || []).forEach((s, i) => {
-        n++;
-        const dist = price != null ? (s.level / price - 1) * 100 : null;
-        const sug = m.suggestions?.[i]?.tier || s.suggested || '';
-        list.append(mk('div', { class: 'trow' },
-          mk('div', { class: 'tr-id' }, mk('span', { class: 'tr-asset', text: m.asset === 'IDEA' ? (m.data.symbol || 'Idea') : m.asset }), mk('span', { class: 'pill ' + (s.dir === 'short' ? 'short' : 'long'), text: s.dir.toUpperCase() }),
-            s.tier ? mk('span', { class: 'pill', text: 'Tier ' + s.tier }) : null),
-          mk('div', { class: 'tr-mid' }, mk('span', { text: s.note || (s.dir === 'long' ? 'Long setup' : 'Short setup') }),
-            sug && sug !== s.tier ? mk('span', { class: 'muted', text: `App suggests tier ${sug}` + (m.suggestions?.[i]?.matches?.length ? ` (${m.suggestions[i].matches.length} levels within 1%)` : '') }) : null),
-          mk('div', { class: 'tr-res' }, mk('b', { text: mpx(s.level) }), mk('span', { class: 'muted', text: dist == null ? '' : `${dist > 0 ? '+' : ''}${dist.toFixed(1)}% from price` }))));
-      });
-    }
-    if (!n) list.append(mk('div', { class: 'tl-empty', text: 'No setups in this week\'s prep yet. Add them on the Prep tab.' }));
-    return mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'Prep setups' }),
-      mk('span', { class: 'muted', text: `Week ${isoWeek(r.week_start)} · ${fmtDate(r.week_start)} to ${fmtDate(addDays(r.week_start, 6))}` })), list);
-  }
   async function loadDaily() {
+    // 20 Dec 2026: only today's list (weekday or weekend) is open; who does what and the other list are folded.
+    // The per-trade checklist moved into the Journal's New trade form.
     const day = zurichDay();
-    const wd = new Date(day + 'T12:00:00Z').getUTCDay();
+    const wd = new Date(day + 'T12:00:00Z').getUTCDay(), weekend = wd === 0 || wd === 6;
     $('#daily-day').textContent = new Date(day + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'short', timeZone: 'UTC' });
     let res;
     try { res = await api('/api/daily?day=' + day); } catch (e) { banner(e.message); return; }
     const done = new Set(res.done);
     const box = $('#daily-sections'); box.textContent = '';
-    const progress = () => {
-      const ids = DAILY.filter(g => g.saved && (!g.weekend || wd === 0 || wd === 6)).flatMap(g => g.items.map(i => i[0]));
-      $('#daily-progress').textContent = `${ids.filter(i => done.has(i)).length} of ${ids.length} done today`;
-    };
-    // 6 Dec 2026: Daily holds only the routine (to-dos and who does what); setups, ETH/BTC and value levels moved to Set Ups.
-    // Who does what (the routine's first section).
-    const who = mk('div', { class: 'hist' });
-    WHO.forEach(([t, d]) => who.append(mk('div', { class: 'h' }, mk('b', { text: t }), mk('span', { text: d }))));
-    box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'Who does what' }), mk('span', { class: 'muted', text: 'Enter everything in the app; look at everything on the dashboard.' })), who));
-    for (const g of DAILY) {
-      const list = mk('div', { class: 'dl' });
-      const head = mk('div', { class: 'sec-head' }, mk('h2', { text: g.title }), mk('span', { class: 'muted', text: !g.saved ? 'per trade' : g.weekend ? (wd === 0 || wd === 6 ? 'kept for today' : 'Saturday and Sunday') : 'kept for today' }));
-      if (!g.saved) head.append(mk('button', { class: 'small', type: 'button', text: 'Clear', onclick: () => { tradeTicks = new Set(); loadDaily(); } }));
+    const main = DAILY.find(g => g.id === (weekend ? 'weekend' : 'day')), other = DAILY.find(g => g.id === (weekend ? 'day' : 'weekend'));
+    const progress = () => { const ids = main.items.map(i => i[0]); $('#daily-progress').textContent = `${ids.filter(i => done.has(i)).length} of ${ids.length} done`; };
+    const list = (g) => {
+      const dl = mk('div', { class: 'dl' });
       for (const [id, lead, rest, extra] of g.items) {
-        const on = g.saved ? done.has(id) : tradeTicks.has(id);
-        const cb = mk('input', { type: 'checkbox' }); cb.checked = on;
+        const cb = mk('input', { type: 'checkbox' }); cb.checked = done.has(id);
         const text = mk('span', {}, mk('b', { text: lead }), rest ? ' ' + rest : '');
         if (extra === 'events') {
           if (res.events.length) res.events.forEach(e => text.append(mk('span', { class: 'ev', text: new Date(e.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' }) + ' · ' + e.event })));
           else text.append(mk('span', { class: 'ev none', text: res.calendar_at ? 'None today.' : 'The calendar loads with the next hourly check.' }));
         }
-        const row = mk('label', { class: on ? 'done' : '' }, cb, text);
+        const row = mk('label', { class: cb.checked ? 'done' : '' }, cb, text);
         cb.addEventListener('change', async () => {
           row.classList.toggle('done', cb.checked);
-          if (!g.saved) { cb.checked ? tradeTicks.add(id) : tradeTicks.delete(id); return; }
           cb.checked ? done.add(id) : done.delete(id); progress();
           try { await api('/api/daily', { method: 'PUT', body: JSON.stringify({ day, item: id, done: cb.checked }) }); }
           catch (e) { banner(e.message); cb.checked = !cb.checked; row.classList.toggle('done', cb.checked); cb.checked ? done.add(id) : done.delete(id); progress(); }
         });
-        list.append(row);
+        dl.append(row);
       }
-      box.append(mk('div', { class: 'sec' }, head, list));
-    }
+      return dl;
+    };
+    box.append(list(main));
+    const who = mk('div', { class: 'hist' });
+    WHO.forEach(([t, d]) => who.append(mk('div', { class: 'h' }, mk('b', { text: t }), mk('span', { text: d }))));
+    box.append(mk('details', { class: 'fold' }, mk('summary', {}, mk('span', { text: weekend ? 'Weekday list' : 'Weekend list' })), list(other)));
+    box.append(mk('details', { class: 'fold' }, mk('summary', {}, mk('span', { text: 'Who does what' })), who));
     progress();
   }
 
-  // ---------- Set Ups tab (6 Dec 2026): Marc's prep setups, Claude's plan setups, ETH/BTC tilt, BTC value levels ----------
+  // ---------- Setups tab (20 Dec 2026): your prep setups and Claude's plan setups in one list, nearest first ----------
   async function loadSetups() {
     const box = $('#setups');
     if (!plan.rows.length) await loadPlan();
     if (!MACRO.rows.length) await loadMacroData();
+    if (!LV.positions.length) await loadLevels();
     const prep = await loadDailyPrep();
     box.textContent = '';
-    if (prep) { const b = dailyPrepBlock(prep); $('h2', b).textContent = 'My setups'; $('.sec-head .muted', b).textContent = `from your Prep · Week ${isoWeek(prep.week_start)}`; box.append(b); }
-    box.append(planSetupsBlock());
-    if (MACRO.ethbtc) box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'ETH or BTC?' }), mk('span', { class: 'muted', text: 'ETH/BTC tilt' })), tiltBox(MACRO.ethbtc)));
-    const vl = mk('div', { class: 'vl' });
-    box.append(mk('div', { class: 'sec', id: 'value-levels' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'BTC value levels' }), mk('span', { class: 'muted', id: 'vl-note', text: 'Loading…' })), vl));
-    loadValueLevels(vl);
-    const d = mk('details', { class: 'pv-rules' }, mk('summary', { text: 'Rules of thumb' }));
-    const ul = mk('ul'); RULES.forEach(r => ul.append(mk('li', { text: r }))); d.append(ul);
-    box.append(mk('div', { class: 'sec' }, d));
-  }
-  function planSetupsBlock() {
-    const longs = plan.rows.filter(r => r.section === 'long'), shorts = plan.rows.filter(r => r.section === 'short');
+    if (MACRO.ethbtc) {
+      const eb = MACRO.ethbtc;
+      box.append(mk('details', { class: 'fold tilt-line' }, mk('summary', {}, mk('span', { text: 'ETH or BTC?' }), mk('span', { class: 'muted', text: eb.label })), tiltBox(eb)));
+    }
+    const items = [];
+    for (const m of prep?.markets || []) (m.data?.setups || []).forEach((s, i) => {
+      const sug = m.suggestions?.[i];
+      items.push({ src: 'You', asset: m.asset === 'IDEA' ? (m.data.symbol || 'Idea') : m.asset, key: m.asset, dir: s.dir, level: s.level, tier: s.tier,
+        title: s.note || (s.dir === 'long' ? 'Long setup' : 'Short setup'),
+        more: [['Your tier', s.tier || '—'], ['App suggests', sug ? `tier ${sug.tier}${sug.matches.length ? ' · ' + sug.matches.join(', ') : ''}` : '']] });
+    });
+    for (const r of plan.rows.filter(x => x.section === 'long' || x.section === 'short')) {
+      items.push({ src: 'Claude', asset: (ASSETS.find(a => a.id === r.asset) || {}).label || r.asset || '', key: r.asset, dir: r.section, level: r.level ? Number(r.level) : null, tier: '',
+        title: r.title, sub: shortRisk(r.risk_class), more: [['Trigger', r.trigger], ['Stop', r.stop], ['Target', r.target], ['Risk', r.risk_class], ['Note', r.note]] });
+    }
+    for (const it of items) { const pr = it.key ? priceOf(it.key) : null; it.dist = pr != null && it.level ? (it.level / pr - 1) * 100 : null; }
+    items.sort((a, b) => (a.dist == null) - (b.dist == null) || Math.abs(a.dist ?? 0) - Math.abs(b.dist ?? 0));
     const list = mk('div', { class: 'tl' });
-    for (const r of longs) {
-      const price = MACRO.prices[r.asset]?.close ?? null, lvl = r.level ? Number(r.level) : null;
-      const dist = price != null && lvl ? (lvl / price - 1) * 100 : null;
-      const name = (ASSETS.find(a => a.id === r.asset) || {}).label || r.asset;
+    for (const it of items) {
       const det = mk('details', { class: 'trow-d' },
         mk('summary', { class: 'trow' },
-          mk('div', { class: 'tr-id' }, mk('span', { class: 'tr-asset', text: name }), mk('span', { class: 'pill long', text: 'LONG' })),
-          mk('div', { class: 'tr-mid' }, mk('span', { text: r.title }), mk('span', { class: 'muted', text: shortRisk(r.risk_class) })),
-          mk('div', { class: 'tr-res' }, mk('b', { text: lvl ? mpx(lvl) : '—' }), mk('span', { class: 'muted', text: dist == null ? '' : `${dist > 0 ? '+' : ''}${dist.toFixed(1)}% from price` }))),
-        mk('div', { class: 'trow-more' },
-          ...[['Trigger', r.trigger], ['Stop', r.stop], ['Target', r.target], ['Risk', r.risk_class], ['Note', r.note]].filter(([, v]) => v).map(([k, v]) => mk('p', {}, mk('b', { text: k + ' ' }), v))));
+          mk('div', { class: 'tr-id' }, it.asset ? mk('span', { class: 'tr-asset', text: it.asset }) : null, mk('span', { class: 'pill ' + (it.dir === 'short' ? 'short' : 'long'), text: it.dir === 'short' ? 'SHORT' : 'LONG' })),
+          mk('div', { class: 'tr-mid' }, mk('span', { text: it.title }), mk('span', { class: 'muted', text: [it.src === 'You' ? 'yours' : 'Claude', it.tier ? 'tier ' + it.tier : '', it.sub || ''].filter(Boolean).join(' · ') })),
+          mk('div', { class: 'tr-res' }, mk('b', { text: it.level ? px(it.key, it.level) : '—' }), mk('span', { class: 'muted', text: it.dist == null ? '' : `${it.dist > 0 ? '+' : ''}${it.dist.toFixed(1)}%` }))),
+        mk('div', { class: 'trow-more' }, ...it.more.filter(([, v]) => v).map(([k, v]) => mk('p', {}, mk('b', { text: k + ' ' }), v))));
       list.append(det);
     }
-    for (const r of shorts) list.append(mk('div', { class: 'trow' }, mk('div', { class: 'tr-id' }, mk('span', { class: 'pill short', text: 'SHORT' })), mk('div', { class: 'tr-mid' }, mk('span', { text: r.title }), r.note ? mk('span', { class: 'muted', text: firstSentence(r.note) }) : null), mk('div')));
-    if (!longs.length && !shorts.length) list.append(mk('div', { class: 'tl-empty', text: 'No setups in the weekly plan.' }));
-    const ws = plan.rows[0]?.week_start;
-    return mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: "Claude's setups" }), mk('span', { class: 'muted', text: ws ? `from the weekly plan · Week ${isoWeek(ws)} · tap for trigger, stop, target` : 'from the weekly plan' })), list);
+    if (!items.length) list.append(mk('div', { class: 'tl-empty', text: 'No setups this week. Add yours under Plan, Prep.' }));
+    const wk = prep ? `Week ${isoWeek(prep.week_start)}` : '';
+    box.append(mk('div', { class: 'sec' }, mk('div', { class: 'sec-head' }, mk('h2', { text: 'This week' }), mk('span', { class: 'muted', text: `${wk} · nearest first · tap for details` })), list));
+    const d = mk('details', { class: 'fold' }, mk('summary', {}, mk('span', { text: 'Rules of thumb' })));
+    const ul = mk('ul', { class: 'pv-ul' }); RULES.forEach(r => ul.append(mk('li', { text: r }))); d.append(ul);
+    box.append(d);
   }
 
   // ---------- BTC value levels (4 Dec 2026) ----------
@@ -788,10 +812,19 @@
     $('#vl-note').textContent = note;
   }
 
+  // Levels tab, folded BTC value levels (20 Dec 2026): built the first time the section is opened.
+  $('#fold-vl').addEventListener('toggle', () => {
+    if (!$('#fold-vl').open) return;
+    const holder = $('#vl-box');
+    if (!holder.firstChild) { const vl = mk('div', { class: 'vl' }); holder.append(mk('p', { class: 'muted', id: 'vl-note', text: 'Loading…' }), vl); loadValueLevels(vl); }
+  });
+  $('#sum-vl').textContent = 'on-chain';
+
   // ---------- weekly prep (30 Nov 2026) ----------
   const PREP_ASSETS = ['BTC', 'ETH', 'ANT'];
   const prepWs = $('#prep-week-start');
   let prepLoaded = false;
+  let PREP_SEL = 'BTC';
   const px = (a, v) => v == null || v === '' || isNaN(v) ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: Number(v) >= 10000 ? 0 : Number(v) >= 100 ? 2 : 3 });
   const zonesText = (z) => (z || []).map(x => `${x.lo}-${x.hi}`).join('; ');
   const levelsText = (l) => (l || []).join('; ');
@@ -818,9 +851,17 @@
     let res;
     try { res = await api('/api/prep?week=' + prepWs.value); } catch (e) { banner(e.message); return; }
     prepLoaded = true;
-    res.markets.forEach(m => box.append(prepCard(m)));
+    // 20 Dec 2026: one market at a time; ✓ marks a market already saved for this week.
+    const bar = $('#prep-assets'); bar.textContent = '';
+    if (!res.markets.some(m => m.asset === PREP_SEL)) PREP_SEL = res.markets[0]?.asset;
+    for (const m of res.markets) {
+      const name = m.asset === 'IDEA' ? (m.data?.symbol || 'Idea') : m.asset;
+      bar.append(mk('button', { type: 'button', 'aria-pressed': String(m.asset === PREP_SEL), text: name + (m.data ? ' ✓' : ''), onclick: () => { PREP_SEL = m.asset; loadPrep(); } }));
+    }
+    const sel = res.markets.find(m => m.asset === PREP_SEL);
+    if (sel) box.append(prepCard(sel));
     const cal = $('#prep-cal'); cal.textContent = '';
-    $('#prep-cal-src').textContent = 'US, from the FMP calendar' + (res.calendar.at ? ' · updated ' + fmtTime(res.calendar.at) : '');
+    $('#prep-cal-src').textContent = `${res.calendar.events.length} US event${res.calendar.events.length === 1 ? '' : 's'}`;
     res.calendar.events.forEach(e => cal.append(mk('div', { class: 'h' },
       mk('b', { text: new Date(e.at).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'Europe/Zurich' }) }),
       mk('span', { text: new Date(e.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' }) + ' · ' + e.event }))));

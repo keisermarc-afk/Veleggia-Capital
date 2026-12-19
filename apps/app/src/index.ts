@@ -29,7 +29,13 @@ async function loadLevels(db: D1Database): Promise<(LevelRow & { updated_at: str
   return sortLevels(results) as (LevelRow & { updated_at: string; updated_by: string })[];
 }
 
-app.get('/api/levels', async c => c.json({ rows: await loadLevels(c.env.DB) }));
+app.get('/api/levels', async c => {
+  // 20 Dec 2026: where price sits in each range (last daily close from the hourly rule check), for the compact Levels list.
+  const snap = await kvGet<{ rules: Record<string, Record<string, unknown>[]> }>(c.env.DB, 'rules_snapshot');
+  const rw = [...(snap?.rules.range_watch || []), ...(snap?.rules.range_watch_extra || [])];
+  const positions = rw.map(r => ({ asset: r.asset, close: r.close, position: r.position, zone: r.zone, day: r.day }));
+  return c.json({ rows: await loadLevels(c.env.DB), positions });
+});
 
 app.put('/api/levels/:asset', async c => {
   const asset = c.req.param('asset').toUpperCase();

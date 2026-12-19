@@ -300,3 +300,43 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .trow-more p { margin: .35rem 0; }
 .trow-more b { color: var(--muted); font-weight: 600; }
 @media (max-width: 40rem) { .pv-row { grid-template-columns: 1fr; gap: .15rem; } }
+
+/* ---------- simpler layout (20 Dec 2026) ---------- */
+.top { position: sticky; }
+.tabs button[data-tab="more"] { flex: 0 0 auto; font-size: 1.1rem; letter-spacing: .05em; padding-left: .9rem; padding-right: .9rem; }
+.more-menu { position: absolute; right: max(.75rem, calc((100vw - 72rem) / 2)); top: 100%; z-index: 30; display: flex; flex-direction: column; min-width: 10rem; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 10px 30px rgba(0,0,0,.45); overflow: hidden; }
+.more-menu[hidden] { display: none; }
+.more-menu button { all: unset; cursor: pointer; padding: .8rem 1rem; font: 500 .9rem var(--sans); color: var(--text); }
+.more-menu button + button { border-top: 1px solid var(--line); }
+.more-menu button:hover, .more-menu button:focus-visible { background: var(--slate); }
+/* folded sections */
+.fold { margin: 1rem 0 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--slate); }
+.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: .7rem; flex-wrap: wrap; padding: .8rem .9rem; font-weight: 600; font-size: .92rem; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: '›'; color: var(--muted); font-weight: 400; transition: transform .15s; display: inline-block; }
+.fold[open] > summary::before { transform: rotate(90deg); }
+.fold > summary .muted { font-weight: 400; font-size: .8rem; }
+.fold > :not(summary) { margin-left: .9rem; margin-right: .9rem; }
+.fold > :last-child:not(summary) { margin-bottom: .9rem; }
+.fold .sec-head h2, .fold .sec-head > .muted { display: none; }
+.fold .sec-head { border: 0; padding: 0; margin: 0 0 .6rem; justify-content: flex-end; }
+.fold .dl, .fold .hist, .fold .tl { background: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .fold > summary::before { transition: none; } }
+/* compact level rows */
+.lv .tr-mid { gap: .4rem; }
+.lv-nums { font: .8rem var(--mono); color: var(--text); }
+.lv-bar { height: .4rem; }
+.lv-bar .mbar-dot { width: .7rem; height: .7rem; margin: -.35rem 0 0 -.35rem; }
+.mbar-dot.out { background: var(--down); }
+.lv-edit { padding: 0 .6rem .6rem; background: var(--raised); }
+.lv-edit .card { margin: 0; border: 0; background: transparent; padding: .4rem .3rem; }
+/* plan switches, prep markets, journal button */
+.plan-seg { margin-bottom: 1rem; }
+.plan-seg button { font-size: .85rem; padding: .55rem .9rem; }
+.prep-assets button { font-family: var(--mono); }
+.j-actions { display: flex; justify-content: flex-end; margin: 0 0 .9rem; }
+.tilt-line { margin: 0 0 1rem; }
+.tilt-line .tilt { margin-top: 0; }
+.pv-ul { margin: 0 0 .9rem; padding-left: 1.1rem; color: var(--muted); font-size: .86rem; line-height: 1.5; }
+#daily-sections > .dl { margin-top: .2rem; }
+[hidden] { display: none !important; }

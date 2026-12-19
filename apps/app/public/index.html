@@ -23,26 +23,29 @@
       <span class="status" id="status" role="status"><span class="dot"></span><span id="status-text">Checking…</span></span>
     </div>
     <nav class="tabs" role="tablist" aria-label="Sections">
-      <button role="tab" data-tab="daily" aria-selected="false">Daily</button>
-      <button role="tab" data-tab="setups" aria-selected="false">Set Ups</button>
+      <button role="tab" data-tab="daily" aria-selected="false">Today</button>
+      <button role="tab" data-tab="setups" aria-selected="false">Setups</button>
       <button role="tab" data-tab="journal" aria-selected="false">Journal</button>
       <button role="tab" data-tab="levels" aria-selected="false">Levels</button>
       <button role="tab" data-tab="plan" aria-selected="false">Plan</button>
-      <button role="tab" data-tab="prep" aria-selected="false">Prep</button>
-      <button role="tab" data-tab="alerts" aria-selected="false">Alerts</button>
-      <button role="tab" data-tab="history" aria-selected="false">History</button>
+      <button role="tab" data-tab="more" aria-selected="false" aria-haspopup="true" aria-expanded="false" aria-label="More: alerts and history">⋯</button>
     </nav>
+    <div class="more-menu" id="more-menu" hidden>
+      <button type="button" data-go="alerts">Alerts</button>
+      <button type="button" data-go="history">History</button>
+    </div>
   </header>
 
   <main>
     <div class="banner" id="banner" hidden></div>
 
     <section id="tab-levels" class="tab">
-      <p class="lead">Your range levels. Index levels are futures levels: ES1! for the S&amp;P, NQ1! for the Nasdaq. Saving a level moves its "set on" date to today; a note edit does not.</p>
-      <div class="sec" id="macro"></div>
-      <div class="sec" id="trendlines"></div>
-      <div class="sec-head"><h2>Active ranges</h2><span class="muted">these drive the alerts</span></div>
-      <div class="cards" id="level-cards"></div>
+      <div class="sec-head"><h2>Active ranges</h2><span class="muted">tap to edit</span></div>
+      <div class="tl" id="level-list"></div>
+      <div class="cards" id="level-cards" hidden></div>
+      <details class="fold" id="fold-macro"><summary><span>Macro ranges</span><span class="muted" id="sum-macro"></span></summary><div id="macro"></div></details>
+      <details class="fold" id="fold-trend"><summary><span>Trendline alerts</span><span class="muted" id="sum-trend"></span></summary><div id="trendlines"></div></details>
+      <details class="fold" id="fold-vl"><summary><span>BTC value levels</span><span class="muted" id="sum-vl"></span></summary><div id="vl-box"></div></details>
     </section>
 
     <section id="tab-setups" class="tab" hidden>
@@ -50,9 +53,13 @@
     </section>
 
     <section id="tab-plan" class="tab" hidden>
+      <div class="seg plan-seg" role="group" aria-label="Plan views">
+        <button type="button" data-seg="week">This week</button>
+        <button type="button" data-seg="prep">Prep</button>
+        <button type="button" data-seg="edit">Edit plan</button>
+      </div>
       <div class="plan-head" id="plan-viewbar">
         <div class="plan-week" id="plan-view-week">—</div>
-        <div class="plan-actions"><button class="ghost" id="plan-edit-open" type="button">Edit plan</button></div>
       </div>
       <div id="plan-view"></div>
       <div id="plan-edit" hidden>
@@ -60,7 +67,7 @@
         <label class="f">Week starting (Monday)<input type="date" id="plan-week-start"></label>
         <div class="plan-week" id="plan-week">—</div>
         <div class="plan-actions">
-          <button class="ghost" id="plan-next">Start next week from this plan</button>
+          <button class="ghost" id="plan-next">Copy to next week</button>
           <button class="ghost" id="plan-edit-close" type="button">Close editor</button>
           <button class="primary" id="plan-save">Save plan</button>
         </div>
@@ -75,26 +82,26 @@
         <div class="plan-week" id="daily-day">—</div>
         <div class="plan-actions"><span class="muted" id="daily-progress"></span></div>
       </div>
-      <p class="lead">Your daily routine: enter everything here in the app, look at everything on the dashboard. Ticks are kept per day and start fresh each morning.</p>
       <div id="daily-sections"></div>
     </section>
 
     <section id="tab-journal" class="tab" hidden>
-      <p class="lead">Every trade, open and closed, measured in R (the result in units of the risk you took to the stop). Tag the setup type and the tier from your prep, so the edge table can show where your results come from.</p>
       <div id="journal"></div>
     </section>
 
     <section id="tab-prep" class="tab" hidden>
+      <div class="seg plan-seg" role="group" aria-label="Plan views">
+        <button type="button" data-seg="week">This week</button>
+        <button type="button" data-seg="prep">Prep</button>
+        <button type="button" data-seg="edit">Edit plan</button>
+      </div>
       <div class="plan-head">
         <label class="f">Week starting (Monday)<input type="date" id="prep-week-start"></label>
         <div class="plan-week" id="prep-week">—</div>
       </div>
-      <p class="lead">Your prep for the week. Bias, EMAs (12/21, the pair your rules use), monthly open and the range come from the hourly check; you add the zones, swings, your pro-trend call and the setups on radar. The tier suggestion counts confluences within 1% of the level, so tiers can be tested against results later.</p>
+      <div class="seg prep-assets" id="prep-assets" role="group" aria-label="Market"></div>
       <div class="cards" id="prep-cards"></div>
-      <div class="sec">
-        <div class="sec-head"><h2>High-impact data</h2><span class="muted" id="prep-cal-src">US, from the FMP calendar</span></div>
-        <div id="prep-cal" class="hist"></div>
-      </div>
+      <details class="fold"><summary><span>High-impact data this week</span><span class="muted" id="prep-cal-src"></span></summary><div id="prep-cal" class="hist"></div></details>
     </section>
 
     <section id="tab-alerts" class="tab" hidden>
