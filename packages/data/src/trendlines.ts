@@ -2,7 +2,7 @@
 // in time. One alert, once, on the first completed daily close through it; then the line is marked broken.
 import { normNumber, type FieldError } from './levels';
 
-export const TREND_ASSETS = ['BTC', 'ETH', 'INJ', 'SPX'] as const; // SPX = ES futures daily bars
+export const TREND_ASSETS = ['BTC', 'ETH', 'INJ', 'SPX', 'ANT'] as const; // SPX = ES futures daily bars
 export interface Trendline {
   id?: number; asset: string; label: string; p1_date: string; p1: string; p2_date: string; p2: string;
   direction: 'break_up' | 'break_down'; status?: string; last_checked?: string; broken_on?: string; broken_close?: string; note: string;
@@ -13,7 +13,7 @@ const dayMs = (d: string) => Date.parse(d + 'T00:00:00Z');
 export function validateTrendline(input: Record<string, unknown>): { ok: true; line: Trendline } | { ok: false; errors: FieldError[] } {
   const errors: FieldError[] = [];
   const asset = String(input.asset ?? '').trim().toUpperCase();
-  if (!(TREND_ASSETS as readonly string[]).includes(asset)) errors.push({ field: 'asset', message: 'Trendline alerts work for BTC, ETH, INJ and the S&P (ES).' });
+  if (!(TREND_ASSETS as readonly string[]).includes(asset)) errors.push({ field: 'asset', message: 'Trendline alerts work for BTC, ETH, INJ, ANT and the S&P (ES).' });
   const p = (f: string, label: string) => { const v = normNumber(input[f]); if (!v || !(Number(v) > 0)) { errors.push({ field: f, message: `${label} must be a price above zero.` }); return ''; } return v; };
   const p1 = p('p1', 'Point 1'), p2 = p('p2', 'Point 2');
   const p1_date = String(input.p1_date ?? '').trim(), p2_date = String(input.p2_date ?? '').trim();

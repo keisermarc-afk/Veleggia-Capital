@@ -456,7 +456,7 @@
     const date = (label, name) => mk('label', { class: 'f' }, label, mk('input', { type: 'date', name }), mk('span', { class: 'msg' }));
     form.append(mk('h3', { text: 'New trendline alert' }));
     form.append(mk('div', { class: 'jgrid' },
-      sel('Asset', 'asset', [['BTC', 'BTC'], ['ETH', 'ETH'], ['INJ', 'INJ'], ['SPX', 'S&P (ES)']]),
+      sel('Asset', 'asset', [['BTC', 'BTC'], ['ETH', 'ETH'], ['INJ', 'INJ'], ['ANT', 'ANT'], ['SPX', 'S&P (ES)']]),
       sel('Alert when', 'direction', [['break_up', 'Daily close above (falling line)'], ['break_down', 'Daily close below (rising line)']]),
       date('Point 1 date', 'p1_date'), field('Point 1 price', 'p1', '', { numeric: true }),
       date('Point 2 date', 'p2_date'), field('Point 2 price', 'p2', '', { numeric: true })));

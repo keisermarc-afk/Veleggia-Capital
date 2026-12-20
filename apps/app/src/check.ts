@@ -42,7 +42,7 @@ export async function runCheck(env: Env, now: Date, opts: { send: boolean; origi
     const { results: lines } = await db.prepare("SELECT * FROM trendlines WHERE status = 'watching'").all<Trendline & { id: number }>();
     if (lines.length) {
       const mm = market as unknown as Record<string, { date: string; close: number }[]> & { ohlc_extra?: Record<string, { date: string; close: number }[]> };
-      const barsFor: Record<string, { date: string; close: number }[]> = { BTC: mm.ohlc_btc || [], ETH: mm.ohlc_eth || [], SPX: mm.ohlc_es || [], INJ: mm.ohlc_extra?.INJ || [] };
+      const barsFor: Record<string, { date: string; close: number }[]> = { BTC: mm.ohlc_btc || [], ETH: mm.ohlc_eth || [], SPX: mm.ohlc_es || [], INJ: mm.ohlc_extra?.INJ || [], ANT: mm.ohlc_extra?.ANT || [] };
       const today = now.toISOString().slice(0, 10);
       for (const l of lines) {
         const r = checkTrendline(l, barsFor[l.asset] || [], today);
